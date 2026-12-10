@@ -290,7 +290,7 @@ def run(
     from projectmem.storage import events_path
 
     path = events_path(root)
-    for line in path.read_text(encoding="utf-8").splitlines():
+    for line in path.read_text(encoding="utf-8-sig").splitlines():
         if line.strip():
             raw_events.append(json.loads(line))
 
