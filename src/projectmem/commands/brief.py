@@ -125,13 +125,13 @@ def _section_stale(events: list[Event], root: Path) -> None:
     try:
         from projectmem.staleness import find_stale_events
 
-        stale = find_stale_events(events, root)
+        stale = find_stale_events(events, root, limit=MAX_STALE)
     except Exception:
         stale = []
     if not stale:
         return  # silence is the right default — no flags, no noise
     _safe_echo(f"{_YELLOW}⏳ Possibly stale{_RESET}")
-    for item in stale[:MAX_STALE]:
+    for item in stale:
         event = item["event"]
         if item["commits_since"] == -1:
             reason = f"{item['file']} no longer exists"
