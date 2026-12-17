@@ -272,6 +272,8 @@ def find_stale_events(
     root: Path | None = None,
     threshold: int = STALE_COMMIT_THRESHOLD,
     only_files: set[str] | None = None,
+    *,
+    limit: int | None = None,
 ) -> list[dict]:
     """Flag live decisions/fixes/notes whose cited file has moved on.
 
@@ -286,7 +288,8 @@ def find_stale_events(
     the same answer about those files. Callers that genuinely want the project
     view (``pjm brief``, the dashboard) leave it None.
 
-    Cost is one ``git log`` per distinct file, not one per event.
+    ``limit`` stops the scan after that many flags in event order. Each
+    distinct file reached by the scan needs at most one ``git log``.
     """
     root_path = root or Path.cwd()
     retired = superseded_ids(events)
@@ -314,32 +317,27 @@ def find_stale_events(
             continue
         candidates.append((event, file_path))
 
-    # Pass two: one git call per distinct file, bounded by the oldest event
-    # that cites it — commits before that cannot affect any count.
+    # Pass two: bound each file's history by the oldest event that cites it.
     oldest: dict[str, str] = {}
     for event, file_path in candidates:
         ts = _zulu(event.timestamp)
         if file_path not in oldest or ts < oldest[file_path]:
             oldest[file_path] = ts
 
+    # Pass three: fetch history on first use so a short brief can stop early.
     history: dict[str, list[str] | None] = {}
-    for _, file_path in candidates:
-        if file_path in history:
-            continue
-        if not (root_path / file_path).exists():
-            history[file_path] = None  # gone — handled below, no git needed
-            continue
-        history[file_path] = commit_times(
-            file_path, root_path, since_iso=oldest.get(file_path) or None
-        )
-
-    # Pass three: every count is a comparison against times already in hand.
     flagged: list[dict] = []
     for event, file_path in candidates:
+        if limit is not None and len(flagged) >= limit:
+            break
         if not (root_path / file_path).exists():
             flagged.append({"event": event, "file": file_path, "commits_since": -1})
             continue
-        times = history.get(file_path)
+        if file_path not in history:
+            history[file_path] = commit_times(
+                file_path, root_path, since_iso=oldest[file_path] or None
+            )
+        times = history[file_path]
         if times is None:
             continue  # git could not answer; "cannot judge" is not "stale"
         # Both sides are canonical Zulu (see ``commit_times``), so the string
