@@ -334,7 +334,7 @@ def print_plan(plan: Plan, root: Path, applied: bool) -> None:
 
 def load(path: Path) -> object:
     try:
-        return json.loads(path.read_text(encoding="utf-8"))
+        return json.loads(path.read_text(encoding="utf-8-sig"))
     except FileNotFoundError as error:
         raise ImportFormatError(f"{path} not found.") from error
     except (UnicodeDecodeError, json.JSONDecodeError) as error:

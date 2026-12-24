@@ -263,6 +263,14 @@ def test_mem0_memories_become_notes(repo: Path, tmp_path: Path, shape: str) -> N
     assert events[0].timestamp == "2026-11-28T04:06:30Z"
 
 
+def test_an_export_saved_with_a_bom_is_read(repo: Path, tmp_path: Path) -> None:
+    """Windows editors can put a UTF-8 BOM in front of the JSON."""
+    path = _write_json(tmp_path / "mem0.json", mem0_export())
+    expected = import_memory.load(path)
+    path.write_bytes(b"\xef\xbb\xbf" + path.read_bytes())
+    assert import_memory.load(path) == expected
+
+
 def test_mem0_has_no_projects(repo: Path, tmp_path: Path) -> None:
     export = _write_json(tmp_path / "mem0.json", mem0_export())
 
