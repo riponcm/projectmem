@@ -29,7 +29,7 @@ LOTR_MIN_TOKENS_FOR_BRAG = 250_000  # ~0.5 trilogies
 def _load_events(root: Path | None = None) -> list[dict[str, Any]]:
     path = events_path(root)
     raw: list[dict[str, Any]] = []
-    for line in path.read_text(encoding="utf-8").splitlines():
+    for line in path.read_text(encoding="utf-8-sig").splitlines():
         if line.strip():
             raw.append(json.loads(line))
     return raw
