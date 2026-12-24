@@ -27,6 +27,7 @@ from typing import Any
 import typer
 
 from projectmem.glyphs import RULE
+from projectmem.ignore import IgnoreRules
 from projectmem.models import Event, location_to_file, superseded_ids
 from projectmem.staleness import is_memory_path, project_relative, root_posix_of
 from projectmem.storage import MEM_DIR, read_events, require_mem_dir
@@ -270,6 +271,8 @@ def _analyze_files(
         if f.strip()
         and (rel := project_relative(f.strip(), root, root_posix=root_posix)) != "."
     ))
+    ignored = IgnoreRules(root or Path.cwd()).ignored(files)
+    files = [f for f in files if f not in ignored]
     if not files:
         return warnings
 

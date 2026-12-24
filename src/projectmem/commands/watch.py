@@ -25,6 +25,7 @@ from typing import Deque
 import typer
 
 from projectmem.glyphs import RUNNING, STOPPED
+from projectmem.ignore import IgnoreRules
 from projectmem.models import Event
 from projectmem.storage import (
     MEM_DIR,
@@ -59,20 +60,8 @@ def _log_path(root: Path | None = None) -> Path:
     return mem_path(root) / "watch.log"
 
 
-def _read_gitignore(root: Path) -> set[str]:
-    """Return additional ignore patterns from .gitignore (simple parsing)."""
-    gi = root / ".gitignore"
-    patterns: set[str] = set()
-    if gi.exists():
-        for line in gi.read_text(encoding="utf-8").splitlines():
-            line = line.strip()
-            if line and not line.startswith("#"):
-                patterns.add(line.rstrip("/"))
-    return patterns
-
-
-def _should_ignore(path: Path, root: Path, gitignore: set[str]) -> bool:
-    """Check if a file path should be ignored."""
+def _should_ignore(path: Path, root: Path, rules: IgnoreRules) -> bool:
+    """Check watcher-specific exclusions and the shared project rules."""
     try:
         rel = path.relative_to(root)
     except ValueError:
@@ -81,22 +70,14 @@ def _should_ignore(path: Path, root: Path, gitignore: set[str]) -> bool:
     if not parts:
         return True
     name = parts[-1]
-    # Skip dotfiles in root unless explicitly tracked
     if any(p.startswith(".") and p not in (".gitignore", ".env.example") for p in parts):
         return True
-    # ALWAYS_IGNORE
-    for p in parts:
-        if p in ALWAYS_IGNORE:
-            return True
-    # Suffix-based ignore
-    for ig in ALWAYS_IGNORE:
-        if ig.startswith("*.") and name.endswith(ig[1:]):
-            return True
-    # gitignore (simple substring match, not full gitignore semantics)
-    for pat in gitignore:
-        if pat in str(rel):
-            return True
-    return False
+    if any(p in ALWAYS_IGNORE for p in parts):
+        return True
+    if any(ig.startswith("*.") and name.endswith(ig[1:]) for ig in ALWAYS_IGNORE):
+        return True
+    relative = rel.as_posix()
+    return relative in rules.ignored([relative])
 
 
 # Win32 constants, named rather than inlined so the calls below read as the API
@@ -348,8 +329,8 @@ def _watch_loop(root: Path | None, verbose: bool = False) -> None:
     from watchdog.observers import Observer
     from watchdog.events import FileSystemEventHandler
 
-    root_path = root or Path.cwd()
-    gitignore = _read_gitignore(root_path)
+    root_path = (root or Path.cwd()).resolve()
+    rules = IgnoreRules(root_path)
 
     # Per-file edit history (timestamps within the rolling window)
     edits: dict[str, Deque[float]] = defaultdict(lambda: deque(maxlen=50))
@@ -360,7 +341,7 @@ def _watch_loop(root: Path | None, verbose: bool = False) -> None:
 
     def _on_change(path_str: str) -> None:
         path = Path(path_str)
-        if _should_ignore(path, root_path, gitignore):
+        if _should_ignore(path, root_path, rules):
             return
 
         now = time.time()

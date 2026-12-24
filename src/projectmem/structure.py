@@ -18,6 +18,7 @@ import os
 from datetime import datetime, timezone
 from pathlib import Path
 
+from projectmem.ignore import IgnoreRules
 from projectmem.storage import require_mem_dir
 
 # Directories that are never project structure (deps, caches, VCS, build output).
@@ -40,6 +41,8 @@ _MAX_FILES = 5000
 def _walk(root: Path) -> tuple[dict, list[str]]:
     """Return (nested tree, flat list of posix-relative file paths)."""
     files: list[str] = []
+    rules = IgnoreRules(root)
+    tracked_dirs = rules.tracked_directories()
 
     def node(dirpath: str, rel: str) -> dict:
         children: list[dict] = []
@@ -49,14 +52,19 @@ def _walk(root: Path) -> tuple[dict, list[str]]:
             )
         except OSError:
             entries = []
+        entries = [e for e in entries
+                   if not (e.name.startswith(".") and e.name != ".gitignore")
+                   and (e.is_file(follow_symlinks=False) or
+                        (e.is_dir(follow_symlinks=False) and e.name not in _IGNORE_DIRS))]
+        names = [rel + e.name for e in entries]
+        dirs = {rel + e.name for e in entries if e.is_dir(follow_symlinks=False)}
+        ignored = rules.ignored(names, directories=dirs, tracked_dirs=tracked_dirs)
         for e in entries:
+            if rel + e.name in ignored:
+                continue
             if len(files) >= _MAX_FILES:
                 break
-            if e.name.startswith(".") and e.name != ".gitignore":
-                continue
             if e.is_dir(follow_symlinks=False):
-                if e.name in _IGNORE_DIRS:
-                    continue
                 sub = node(e.path, rel + e.name + "/")
                 if sub["children"]:
                     children.append(sub)
