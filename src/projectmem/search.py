@@ -56,7 +56,10 @@ def excerpt(text: str, query: str) -> str:
     found = flat.casefold().find(query.casefold())
     if len(flat) <= RECORD_CHARS or found == -1 or found + len(query) <= RECORD_CHARS - 3:
         return clip_record(flat)
-    start = flat.find(" ", max(0, found - RECORD_CHARS // 3)) + 1
+    start = max(0, found - RECORD_CHARS // 3)
+    boundary = flat.find(" ", start, found)
+    if boundary != -1:
+        start = boundary + 1
     return "..." + clip_record(flat[start:])
 
 
