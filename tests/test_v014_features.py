@@ -274,6 +274,40 @@ def test_brief_shows_all_sections(tmp_path, monkeypatch):
     assert "Score" in out
 
 
+def test_brief_stops_after_five_live_stale_results(tmp_path, monkeypatch, capsys):
+    from projectmem import staleness
+    from projectmem.commands import brief
+
+    files = ["old.py", "fresh.py", "a.py", "b.py", "c.py", "d.py", "gone.py", "later.py"]
+    events = [
+        Event(type="note", summary="check", location=name,
+              timestamp="2025-01-01T00:00:00Z")
+        for name in files
+    ]
+    events.append(Event(type="note", summary="replacement", supersedes=events[0].id))
+    for name in files:
+        if name != "gone.py":
+            (tmp_path / name).touch()
+
+    checked = []
+
+    def history(path, root, since_iso):
+        checked.append(path)
+        return [] if path == "fresh.py" else ["2025-01-02T00:00:00Z"] * 3
+
+    monkeypatch.setattr(staleness, "commit_times", history)
+    brief._section_stale(events, tmp_path)
+    output = capsys.readouterr().out
+    assert checked == ["fresh.py", "a.py", "b.py", "c.py", "d.py"]
+    assert [name for name in files if name in output] == files[2:7]
+
+    checked.clear()
+    assert staleness.find_stale_events(events, tmp_path, limit=0) == []
+    assert checked == []
+    all_stale = staleness.find_stale_events(events, tmp_path)
+    assert [item["file"] for item in all_stale] == files[2:]
+
+
 def test_brief_runs_clean_on_fresh_project(tmp_path, monkeypatch):
     _init(tmp_path, monkeypatch)
     result = runner.invoke(app, ["brief"], catch_exceptions=False)
