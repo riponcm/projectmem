@@ -15,14 +15,14 @@
   <text x="450" y="20" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" fill="#64748b">pjm doctor checks your setup in one command</text>
   <g font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13.5" fill="#cbd5e1">
     <text x="24" y="60"><tspan fill="#10b981">$</tspan> <tspan fill="#f1f5f9">pjm doctor</tspan></text>
-    <text x="24" y="86" fill="#f1f5f9" font-weight="700">projectmem 0.3.7 — checking your setup</text>
+    <text x="24" y="86" fill="#f1f5f9" font-weight="700">projectmem 0.3.8 — checking your setup</text>
     <text x="40" y="114"><tspan fill="#f59e0b">⚠</tspan> 1 project(s) have memory but are not registered</text>
     <text x="66" y="134" fill="#94a3b8">~/Developer/old-repo</text>
     <text x="40" y="162"><tspan fill="#10b981">✓</tspan> Every registered project still has its memory</text>
     <text x="40" y="190"><tspan fill="#f59e0b">⚠</tspan> MCP client config(s) still pinned to a single repo</text>
     <text x="66" y="210" fill="#94a3b8">Cursor&#160;&#160;~/.cursor/mcp.json</text>
     <text x="66" y="230" fill="#94a3b8">Remove --root / cwd / PROJECTMEM_ROOT from the projectmem entry.</text>
-    <text x="40" y="258"><tspan fill="#10b981">✓</tspan> Running 0.3.7</text>
+    <text x="40" y="258"><tspan fill="#10b981">✓</tspan> Running 0.3.8</text>
     <text x="66" y="278" fill="#94a3b8">Check PyPI for a newer release:&#160;&#160;pjm doctor --online</text>
     <text x="66" y="298" fill="#94a3b8">(projectmem makes no network calls unless you ask.)</text>
     <text x="24" y="330" fill="#f1f5f9">Run <tspan fill="#60a5fa">pjm doctor --fix</tspan> to apply the fixes above.</text>

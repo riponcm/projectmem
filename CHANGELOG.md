@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.3.8
+
+**A reliability release: files edited by hand or saved on Windows no longer break a project's memory, `pjm brief` is faster, and search finds late matches in text without spaces.** Three of these changes come from the community.
+
+### Fixed
+
+- **A missing last line break in `events.jsonl` corrupted the log on the next write.** Some editors save a file without its final newline. The next event was then glued onto the last line, and `pjm brief`, `score`, `stats` and most other commands stopped with `Invalid event` until the file was repaired by hand. Each event now always starts on its own line. The global memory files had the same fault.
+
+- **One broken character could empty `summary.md`.** A lone surrogate (half of an emoji, for example) in a record brought in by `pjm import` was saved, but the summary could not be written: it was left empty and `pjm regenerate` failed too. The character is now replaced with `�`. A project already in this state recovers with `pjm regenerate`.
+
+- **`pjm score`, `pjm stats` and `get_score` failed on an `events.jsonl` saved with a UTF-8 byte order mark**, which Windows Notepad and PowerShell can add. Contributed by [@HeyImBG](https://github.com/HeyImBG). ([#42](https://github.com/riponcm/projectmem/pull/42))
+
+- **The same mark broke other files.** `pjm import` rejected such an export as "not a JSON file", the global gotchas file crashed `pjm global`, `pjm init --agent` refused a client config that has it, the first library in `requirements.txt` got a wrong name, and the dashboard missed the first to-do in `plan.md`. All are read now.
+
+- **Search results could leave out the match.** In a long record without spaces, such as Chinese text, the excerpt showed the start of the record instead of the text around the match. Contributed by [@leo-chen-ai](https://github.com/leo-chen-ai). ([#44](https://github.com/riponcm/projectmem/pull/44))
+
+### Changed
+
+- **`pjm brief` is faster on projects with many stale entries.** It shows at most five, but checked the Git history of every file that has memory. It now stops after the fifth. On a test repo with 60 stale files it went from 2.5 s to 0.4 s, with the same output. Projects with fewer than five stale entries see no difference. Contributed by [@MAXxATTAXx](https://github.com/MAXxATTAXx). ([#43](https://github.com/riponcm/projectmem/pull/43))
+
 ## 0.3.7
 
 **One command connects your AI client, your history from agentmemory or mem0 comes with you, private keys are redacted whole, and backfill no longer trips over a `|` in a commit message.**

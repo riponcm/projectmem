@@ -11,7 +11,7 @@
     <a href="https://pypi.org/project/projectmem/"><img src="https://img.shields.io/pypi/v/projectmem.svg?color=4c1d95&label=pypi" alt="PyPI version"></a>
     <a href="https://pypi.org/project/projectmem/"><img src="https://img.shields.io/pypi/pyversions/projectmem.svg?color=3b82f6" alt="Python Versions"></a>
     <a href="https://pepy.tech/project/projectmem"><img src="https://static.pepy.tech/personalized-badge/projectmem?period=month&units=abbreviation&left_color=grey&right_color=brightgreen&left_text=downloads%2Fmonth" alt="PyPI downloads per month"></a>
-    <a href="https://github.com/riponcm/projectmem/stargazers"><img src="https://img.shields.io/github/stars/riponcm/projectmem?style=flat&color=f59e0b&label=stars" alt="GitHub stars"></a>
+    <a href="https://github.com/riponcm/projectmem"><img src="https://img.shields.io/github/stars/riponcm/projectmem?style=flat&color=f59e0b&label=stars" alt="GitHub stars"></a>
     <a href="https://opensource.org/licenses/MIT"><img src="https://img.shields.io/badge/License-MIT-3b82f6.svg" alt="License: MIT"></a>
     <a href="https://arxiv.org/abs/2606.12329"><img src="https://img.shields.io/badge/arXiv-2606.12329-b31b1b.svg" alt="arXiv paper"></a>
     <a href="https://discord.com/invite/sPc55HFsJ5"><img src="https://img.shields.io/badge/Discord-Join%20us-5865F2?logo=discord&logoColor=white" alt="Join the projectmem Discord"></a>
@@ -31,8 +31,8 @@
   </p>
 
   <p>
-    <a href="https://github.com/riponcm/projectmem/blob/main/CHANGELOG.md"><b>🎉 v0.3.7 is out</b></a> —
-    one command connects your AI client, and <code>pjm import</code> brings your history over from agentmemory or mem0.
+    <a href="https://github.com/riponcm/projectmem/blob/main/CHANGELOG.md"><b>🎉 v0.3.8 is out</b></a> —
+    hand-edited files no longer break your memory, and <code>pjm brief</code> is faster.
   </p>
 </div>
 
@@ -325,22 +325,26 @@ real projects of 9 to 238 events:
 `AI_INSTRUCTIONS.md` is about 3,300 tokens in every project; the summary ranged
 from about 400 to 3,500 tokens and the project map from about 100 to 900.
 
-## What's new in 0.3.7
+## What's new in 0.3.8
 
-- **One command connects your AI client.** `pjm init --agent claude-code` (or
-  `codex`, `cursor`, `antigravity`, `claude-desktop`) writes the MCP config for
-  you, plus the edit hook for Claude Code and Codex.
-- **`pjm import` from agentmemory and mem0.** Decisions, lessons and past
-  failures come over; raw activity stays behind.
-- **Private keys are redacted whole**, not just their first line. Contributed by
-  [@bardrop](https://github.com/bardrop)
-  ([#38](https://github.com/riponcm/projectmem/pull/38)).
-- **Backfill handles a `|` in a commit message**, so `pjm init` imports your git
-  history again. Reported by [@Fonsi44](https://github.com/Fonsi44)
-  ([#39](https://github.com/riponcm/projectmem/issues/39)).
+- **Hand edits no longer break your memory.** If an editor dropped the last line
+  break of `events.jsonl`, the next write made most commands fail. One broken
+  character in an import could also leave `summary.md` empty.
+- **Files saved by Windows Notepad or PowerShell work.** They can start with an
+  invisible marker (a BOM) that stopped `pjm score` and `pjm stats` (fixed by
+  [@HeyImBG](https://github.com/HeyImBG),
+  [#42](https://github.com/riponcm/projectmem/pull/42)), and also `pjm import`
+  and `pjm init --agent`.
+- **`pjm brief` is faster** on projects with many stale entries. Contributed by
+  [@MAXxATTAXx](https://github.com/MAXxATTAXx)
+  ([#43](https://github.com/riponcm/projectmem/pull/43)).
+- **Search shows the match** in long text without spaces, such as Chinese.
+  Contributed by [@leo-chen-ai](https://github.com/leo-chen-ai)
+  ([#44](https://github.com/riponcm/projectmem/pull/44)).
 
-Earlier releases: 0.3.6 added the edit hook and `start_session()`, and 0.3.0 one
-MCP server for every project. Every release is in the
+Earlier releases: 0.3.7 added `pjm init --agent` and `pjm import`, 0.3.6 the edit
+hook and `start_session()`, and 0.3.0 one MCP server for every project. Every
+release is in the
 [changelog](https://github.com/riponcm/projectmem/blob/main/CHANGELOG.md).
 
 ## How it compares
@@ -664,8 +668,11 @@ are in it:
 [hylin](https://github.com/linhongyu510),
 [Vishal Habib](https://github.com/vishalhabib99),
 [Adam Mikó](https://github.com/bigfree),
-[bardrop](https://github.com/bardrop) and
-[Fonsi](https://github.com/Fonsi44).
+[bardrop](https://github.com/bardrop),
+[Fonsi](https://github.com/Fonsi44),
+[Berat Gül](https://github.com/HeyImBG),
+[Julio Guevara](https://github.com/MAXxATTAXx) and
+[leo-chen-ai](https://github.com/leo-chen-ai).
 
 - **[Join the Discord](https://discord.com/invite/sPc55HFsJ5)**: ask questions, share how you use projectmem,
   and hear about releases first.
