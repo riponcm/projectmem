@@ -13,6 +13,7 @@ Usage:
 from __future__ import annotations
 
 import os
+import queue
 import signal
 import subprocess
 import sys
@@ -25,6 +26,7 @@ from typing import Deque
 import typer
 
 from projectmem.glyphs import RUNNING, STOPPED
+from projectmem.ignore import IgnoreRules
 from projectmem.models import Event
 from projectmem.storage import (
     MEM_DIR,
@@ -41,6 +43,8 @@ DEBOUNCE_SECONDS = 0.5           # rapid saves within this count as one
 IDLE_SLEEP_SECONDS = 30          # how long to sleep when nothing happens
 ACTIVE_POLL_SECONDS = 2          # how often to scan while active
 RECENT_LOG_COOLDOWN = 1800       # don't re-log same file's churn within 30 min
+IGNORE_BATCH_SIZE = 128
+IGNORE_BATCH_SECONDS = 0.05
 
 # Files / directories we always ignore (in addition to .gitignore)
 ALWAYS_IGNORE = {
@@ -59,44 +63,66 @@ def _log_path(root: Path | None = None) -> Path:
     return mem_path(root) / "watch.log"
 
 
-def _read_gitignore(root: Path) -> set[str]:
-    """Return additional ignore patterns from .gitignore (simple parsing)."""
-    gi = root / ".gitignore"
-    patterns: set[str] = set()
-    if gi.exists():
-        for line in gi.read_text(encoding="utf-8").splitlines():
-            line = line.strip()
-            if line and not line.startswith("#"):
-                patterns.add(line.rstrip("/"))
-    return patterns
-
-
-def _should_ignore(path: Path, root: Path, gitignore: set[str]) -> bool:
-    """Check if a file path should be ignored."""
+def _watch_relative(path: Path, root: Path) -> str | None:
+    """Apply cheap watcher exclusions before asking Git."""
     try:
         rel = path.relative_to(root)
     except ValueError:
-        return True
+        return None
     parts = rel.parts
     if not parts:
-        return True
+        return None
     name = parts[-1]
-    # Skip dotfiles in root unless explicitly tracked
     if any(p.startswith(".") and p not in (".gitignore", ".env.example") for p in parts):
-        return True
-    # ALWAYS_IGNORE
-    for p in parts:
-        if p in ALWAYS_IGNORE:
-            return True
-    # Suffix-based ignore
-    for ig in ALWAYS_IGNORE:
-        if ig.startswith("*.") and name.endswith(ig[1:]):
-            return True
-    # gitignore (simple substring match, not full gitignore semantics)
-    for pat in gitignore:
-        if pat in str(rel):
-            return True
-    return False
+        return None
+    if any(p in ALWAYS_IGNORE for p in parts):
+        return None
+    if any(ig.startswith("*.") and name.endswith(ig[1:]) for ig in ALWAYS_IGNORE):
+        return None
+    return rel.as_posix()
+
+
+def _should_ignore(path: Path, root: Path, rules: IgnoreRules) -> bool:
+    relative = _watch_relative(path, root)
+    return relative is None or relative in rules.ignored([relative])
+
+
+def _eligible_changes(events: list[tuple[str, float]], root: Path,
+                      rules: IgnoreRules) -> list[tuple[str, float]]:
+    """Check distinct paths together without collapsing their edit events."""
+    names = [_watch_relative(Path(path), root) for path, _ in events]
+    pending = list(dict.fromkeys(name for name in names if name is not None))
+    ignored = rules.ignored(pending) if pending else set()
+    return [event for event, name in zip(events, names)
+            if name is not None and name not in ignored]
+
+
+def _dispatch_changes(event_queue, stop_event, root, rules, on_change):
+    """Consume one bounded batch from watchdog's existing dispatcher queue."""
+    entry = event_queue.get(block=True)
+    deadline = time.monotonic() + IGNORE_BATCH_SECONDS
+    taken = 1
+    events = []
+    try:
+        while True:
+            if entry is stop_event:
+                break
+            event, _watch = entry  # The watcher schedules a single directory.
+            if not event.is_directory and event.event_type in ("created", "modified"):
+                events.append((event.src_path, time.time()))
+            remaining = deadline - time.monotonic()
+            if taken >= IGNORE_BATCH_SIZE or remaining <= 0:
+                break
+            try:
+                entry = event_queue.get(timeout=remaining)
+            except queue.Empty:
+                break
+            taken += 1
+        for path, timestamp in _eligible_changes(events, root, rules):
+            on_change(path, timestamp)
+    finally:
+        for _ in range(taken):
+            event_queue.task_done()
 
 
 # Win32 constants, named rather than inlined so the calls below read as the API
@@ -347,9 +373,10 @@ def _watch_loop(root: Path | None, verbose: bool = False) -> None:
     """Core file-watching loop using watchdog."""
     from watchdog.observers import Observer
     from watchdog.events import FileSystemEventHandler
+    from watchdog.observers.api import EventDispatcher
 
-    root_path = root or Path.cwd()
-    gitignore = _read_gitignore(root_path)
+    root_path = (root or Path.cwd()).resolve()
+    rules = IgnoreRules(root_path)
 
     # Per-file edit history (timestamps within the rolling window)
     edits: dict[str, Deque[float]] = defaultdict(lambda: deque(maxlen=50))
@@ -358,12 +385,8 @@ def _watch_loop(root: Path | None, verbose: bool = False) -> None:
     # Cooldown so we don't re-log the same file every minute
     last_logged: dict[str, float] = {}
 
-    def _on_change(path_str: str) -> None:
+    def _on_change(path_str: str, now: float) -> None:
         path = Path(path_str)
-        if _should_ignore(path, root_path, gitignore):
-            return
-
-        now = time.time()
         # Debounce
         if path_str in last_seen and (now - last_seen[path_str]) < DEBOUNCE_SECONDS:
             return
@@ -392,17 +415,14 @@ def _watch_loop(root: Path | None, verbose: bool = False) -> None:
                 # Clear history so we don't log again until threshold reached fresh
                 history.clear()
 
-    class _Handler(FileSystemEventHandler):
-        def on_modified(self, event):
-            if not event.is_directory:
-                _on_change(event.src_path)
+    class _BatchObserver(Observer):
+        def dispatch_events(self, event_queue):
+            _dispatch_changes(event_queue, EventDispatcher.stop_event,
+                              root_path, rules, _on_change)
 
-        def on_created(self, event):
-            if not event.is_directory:
-                _on_change(event.src_path)
-
-    observer = Observer()
-    observer.schedule(_Handler(), str(root_path), recursive=True)
+    # Use the existing observer queue and thread; no extra worker or queue.
+    observer = _BatchObserver()
+    observer.schedule(FileSystemEventHandler(), str(root_path), recursive=True)
     observer.start()
 
     if verbose:
