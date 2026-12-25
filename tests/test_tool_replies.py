@@ -4,9 +4,16 @@ import pytest
 
 from projectmem import mcp_server
 from projectmem.models import Event
+from projectmem.search import excerpt
 from projectmem.storage import RECORD_CHARS, append_event, initialize, read_events
 
 LONG_TEXT = "gotcha: " + " ".join(f"word{i}" for i in range(120))
+
+
+@pytest.mark.parametrize("suffix", ["乙" * 100, " tail"], ids=["no-space", "later-space"])
+def test_excerpt_keeps_late_match_without_preceding_space(suffix):
+    text = "甲" * (RECORD_CHARS + 50) + "命中" + suffix
+    assert "命中" in excerpt(text, "命中")
 
 
 @pytest.fixture
