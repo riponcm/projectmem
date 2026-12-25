@@ -132,7 +132,7 @@ def _plan_todos(proj: Path) -> list[str]:
     """Unchecked items from plan.md — intent the project never got back to."""
     path = proj / ".projectmem" / "plan.md"
     try:
-        lines = path.read_text(encoding="utf-8").splitlines()
+        lines = path.read_text(encoding="utf-8-sig").splitlines()
     except OSError:
         return []
     todos = []

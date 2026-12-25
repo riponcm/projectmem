@@ -123,6 +123,21 @@ VALID_CAPTURE_SOURCES = {
 VALID_CONFIDENCE_LEVELS = {"high", "medium", "low"}
 
 
+def clean_text(text: str) -> str:
+    """Replace lone surrogates, which JSON can carry but UTF-8 cannot.
+
+    One such character in an imported record used to be saved as a `\\ud800`
+    escape and then empty summary.md, whose write cannot encode it.
+    """
+    if text.isascii():
+        return text
+    try:
+        text.encode("utf-8")
+        return text
+    except UnicodeEncodeError:
+        return text.encode("utf-16", "surrogatepass").decode("utf-16", "replace")
+
+
 def stable_event_id(data: dict[str, Any]) -> str:
     content = json.dumps(data, sort_keys=True, default=str).encode("utf-8")
     return f"evt_{hashlib.sha1(content).hexdigest()[:20]}"
@@ -160,6 +175,10 @@ class Event:
             raise ValueError(f"Unsupported capture source: {self.capture_source}")
         if self.capture_confidence is not None and self.capture_confidence not in VALID_CONFIDENCE_LEVELS:
             raise ValueError(f"Unsupported confidence level: {self.capture_confidence}")
+        for name, value in list(vars(self).items()):
+            if isinstance(value, str):
+                setattr(self, name, clean_text(value))
+        self.files = [clean_text(f) if isinstance(f, str) else f for f in self.files]
         self.summary = self.summary.strip()
         if not self.summary:
             raise ValueError("Event summary cannot be empty")

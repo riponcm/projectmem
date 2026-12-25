@@ -103,7 +103,7 @@ def strip_ours(groups: list) -> list:
 def read_config(path: Path) -> dict:
     if not path.exists():
         return {}
-    text = path.read_text(encoding="utf-8")
+    text = path.read_text(encoding="utf-8-sig")
     if not text.strip():
         return {}
     try:

@@ -171,7 +171,7 @@ def json_config_path(client: str) -> Path:
 def read_json_config(path: Path) -> dict:
     if not path.exists():
         return {}
-    text = path.read_text(encoding="utf-8")
+    text = path.read_text(encoding="utf-8-sig")
     if not text.strip():
         return {}
     try:
@@ -256,7 +256,7 @@ def claude_user_servers() -> dict:
     """Claude Code's user-scope servers, read from ~/.claude.json (never written)."""
     path = Path.home() / ".claude.json"
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
+        data = json.loads(path.read_text(encoding="utf-8-sig"))
     except (OSError, ValueError):
         return {}
     servers = data.get("mcpServers") if isinstance(data, dict) else None
@@ -351,7 +351,7 @@ def setup_codex() -> Outcome:
     path = codex_config_path()
     if codex is None:
         # No codex binary: append our table as text and touch nothing else.
-        text = path.read_text(encoding="utf-8") if path.exists() else ""
+        text = path.read_text(encoding="utf-8-sig") if path.exists() else ""
         if _CODEX_TABLE.search(text):
             return Outcome(lines=[
                 f"{show(path)} already has a [mcp_servers.{SERVER_NAME}] entry; left it as it is."

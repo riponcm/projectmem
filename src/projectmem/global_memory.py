@@ -15,6 +15,8 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
+from projectmem.storage import append_jsonl
+
 
 # ── Paths ──
 # Kept for anything importing it directly. It is the default location, not the
@@ -174,7 +176,7 @@ def _parse_pyproject(path: Path) -> dict[str, Any]:
     libraries: set[str] = set()
 
     try:
-        content = path.read_text(encoding="utf-8")
+        content = path.read_text(encoding="utf-8-sig")
 
         # Extract dependencies (simple regex — no toml parser needed)
         dep_pattern = re.compile(
@@ -236,7 +238,7 @@ def _parse_requirements(path: Path) -> dict[str, Any]:
     """Extract dependencies from requirements.txt."""
     libraries: set[str] = set()
     try:
-        for line in path.read_text(encoding="utf-8").splitlines():
+        for line in path.read_text(encoding="utf-8-sig").splitlines():
             line = line.strip()
             if line and not line.startswith("#") and not line.startswith("-"):
                 lib = re.split(r"[><=!~\[;@]", line)[0].strip().lower()
@@ -282,7 +284,7 @@ def _parse_cargo(path: Path) -> dict[str, Any]:
     libraries: set[str] = set()
     try:
         in_deps = False
-        for line in path.read_text(encoding="utf-8").splitlines():
+        for line in path.read_text(encoding="utf-8-sig").splitlines():
             if "[dependencies]" in line or "[dev-dependencies]" in line:
                 in_deps = True
                 continue
@@ -302,7 +304,7 @@ def _parse_go_mod(path: Path) -> dict[str, Any]:
     """Extract dependencies from go.mod."""
     libraries: set[str] = set()
     try:
-        for line in path.read_text(encoding="utf-8").splitlines():
+        for line in path.read_text(encoding="utf-8-sig").splitlines():
             line = line.strip()
             if line and not line.startswith("module") and not line.startswith("go "):
                 if line.startswith("require") or line.startswith(")"):
@@ -326,7 +328,7 @@ def _read_jsonl(path: Path) -> list[dict[str, Any]]:
     if not path.exists():
         return []
     entries = []
-    for line in path.read_text(encoding="utf-8").splitlines():
+    for line in path.read_text(encoding="utf-8-sig").splitlines():
         if line.strip():
             entries.append(json.loads(line))
     return entries
@@ -343,8 +345,7 @@ def _write_jsonl(path: Path, entries: list[dict[str, Any]]) -> None:
 def _append_jsonl(path: Path, entry: dict[str, Any]) -> None:
     """Append a single entry to a JSONL file."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("a", encoding="utf-8") as f:
-        f.write(json.dumps(entry, sort_keys=True) + "\n")
+    append_jsonl(path, entry)
 
 
 def read_patterns() -> list[dict[str, Any]]:
@@ -535,7 +536,7 @@ def export_all() -> dict[str, Any]:
     """Export all global memory as a single JSON structure."""
     prefs = ""
     if preferences_path().exists():
-        prefs = preferences_path().read_text(encoding="utf-8")
+        prefs = preferences_path().read_text(encoding="utf-8-sig")
 
     return {
         "version": "1.0",

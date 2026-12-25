@@ -22,7 +22,7 @@ from pathlib import Path
 
 import typer
 
-from projectmem.models import Event, normalize_timestamp
+from projectmem.models import Event, clean_text, normalize_timestamp
 from projectmem.staleness import project_relative, root_posix_of
 from projectmem.storage import ProjectMemError, append_event, read_events, require_mem_dir
 from projectmem.summary import regenerate_summary
@@ -334,7 +334,9 @@ def print_plan(plan: Plan, root: Path, applied: bool) -> None:
 
 def load(path: Path) -> object:
     try:
-        return json.loads(path.read_text(encoding="utf-8-sig"))
+        data = json.loads(path.read_text(encoding="utf-8-sig"))
+        # Cleaned as a whole, so ids and project names match what gets stored.
+        return json.loads(clean_text(json.dumps(data, ensure_ascii=False)))
     except FileNotFoundError as error:
         raise ImportFormatError(f"{path} not found.") from error
     except (UnicodeDecodeError, json.JSONDecodeError) as error:

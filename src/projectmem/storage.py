@@ -641,6 +641,22 @@ def read_events(root: Path | None = None) -> list[Event]:
     return events
 
 
+def append_jsonl(path: Path, record: dict) -> None:
+    """Append one record on a line of its own.
+
+    An editor can save the file without its last newline. Appending then
+    glued two records onto one line, which made the whole log unreadable.
+    """
+    try:
+        with path.open("rb") as handle:
+            handle.seek(-1, os.SEEK_END)
+            joiner = "" if handle.read(1) in b"\r\n" else "\n"
+    except OSError:  # missing or empty
+        joiner = ""
+    with path.open("a", encoding="utf-8") as handle:
+        handle.write(joiner + json.dumps(record, sort_keys=True) + "\n")
+
+
 def append_event(event: Event, root: Path | None = None) -> Event:
     # Scrub known secret patterns out of user-supplied text fields BEFORE
     # they touch disk. "100% local" implies "100% your responsibility" only
@@ -662,9 +678,7 @@ def append_event(event: Event, root: Path | None = None) -> Event:
         # logged secret than a lost event in a tool whose job is logging.
         pass
 
-    path = events_path(root)
-    with path.open("a", encoding="utf-8") as handle:
-        handle.write(json.dumps(event.to_dict(), sort_keys=True) + "\n")
+    append_jsonl(events_path(root), event.to_dict())
 
     # Auto-promote library-mentioning attempts/decisions/notes to the
     # machine-wide global store so projects with overlapping stacks inherit
