@@ -30,10 +30,12 @@ def test_git_helpers_detach_stdin_and_keep_timeouts(
 
     calls: list[dict[str, Any]] = []
 
-    def fake_run(args: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+    def fake_run(args: list[str], **kwargs: Any) -> subprocess.CompletedProcess[Any]:
         calls.append({"args": args, **kwargs})
         if args[:2] == ["git", "status"]:
-            return _completed(args, "XY README.md\n")
+            return subprocess.CompletedProcess(args, 0, stdout=b"XY README.md\0")
+        if args[:2] == ["git", "diff"]:
+            return subprocess.CompletedProcess(args, 0, stdout=b"docs/a b.md\0")
         if args[:2] == ["git", "rev-parse"]:
             return _completed(args, "abc123\n")
         return _completed(args, "abc msg\n")
@@ -41,7 +43,6 @@ def test_git_helpers_detach_stdin_and_keep_timeouts(
     monkeypatch.setattr(storage.subprocess, "run", fake_run)
     monkeypatch.setattr(staleness.subprocess, "run", fake_run)
     monkeypatch.setattr(precheck.subprocess, "run", fake_run)
-    monkeypatch.setattr(context.subprocess, "run", fake_run)
 
     assert storage.get_git_commit(tmp_path) == "abc123"
     assert (
@@ -51,8 +52,8 @@ def test_git_helpers_detach_stdin_and_keep_timeouts(
         == 1
     )
     assert precheck._git_recent_changes("README.md", 30, tmp_path) == 1
-    assert precheck._get_staged_files(tmp_path) == ["abc msg"]
-    assert precheck._get_working_tree_files(tmp_path) == ["abc msg"]
+    assert precheck._get_staged_files(tmp_path) == ["docs/a b.md"]
+    assert precheck._get_working_tree_files(tmp_path) == ["docs/a b.md"]
     assert context._get_git_status_files(tmp_path) == ["README.md"]
 
     assert calls

@@ -29,7 +29,7 @@ import typer
 from projectmem.glyphs import RULE
 from projectmem.models import Event, location_to_file, superseded_ids
 from projectmem.staleness import is_memory_path, project_relative, root_posix_of
-from projectmem.storage import MEM_DIR, read_events, require_mem_dir
+from projectmem.storage import MEM_DIR, git_file_list, read_events, require_mem_dir
 
 
 # ── Thresholds ──
@@ -594,19 +594,7 @@ def _render_warnings(warnings: list[dict[str, Any]], level: str) -> None:
 
 def _get_staged_files(root: Path) -> list[str]:
     """Get list of files staged for commit."""
-    try:
-        result = subprocess.run(
-            ["git", "diff", "--cached", "--name-only"],
-            cwd=root,
-            check=True,
-            capture_output=True,
-            text=True,
-            timeout=5,
-            stdin=subprocess.DEVNULL,
-        )
-        return [f.strip() for f in result.stdout.strip().split("\n") if f.strip()]
-    except (OSError, subprocess.CalledProcessError, subprocess.TimeoutExpired):
-        return []
+    return git_file_list(["diff", "--cached", "--name-only", "-z"], root)
 
 
 def _git_recent_changes(file_path: str, days: int, root: Path | None = None) -> int | None:
@@ -632,19 +620,7 @@ def _git_recent_changes(file_path: str, days: int, root: Path | None = None) -> 
 
 def _get_working_tree_files(root: Path) -> list[str]:
     """Get list of modified files in working tree (not yet staged)."""
-    try:
-        result = subprocess.run(
-            ["git", "diff", "--name-only"],
-            cwd=root,
-            check=True,
-            capture_output=True,
-            text=True,
-            timeout=5,
-            stdin=subprocess.DEVNULL,
-        )
-        return [f.strip() for f in result.stdout.strip().split("\n") if f.strip()]
-    except (OSError, subprocess.CalledProcessError, subprocess.TimeoutExpired):
-        return []
+    return git_file_list(["diff", "--name-only", "-z"], root)
 
 
 def _age(timestamp: str) -> str:
