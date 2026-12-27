@@ -225,7 +225,11 @@ def seen_root() -> Path | None:
 
 
 def session_key(session_id: str) -> str:
-    return re.sub(r"[^A-Za-z0-9_-]", "_", session_id)[:128]
+    # Session and agent IDs are opaque. Replacing punctuation or truncating
+    # a shared prefix can suppress lessons for a different conversation.
+    import hashlib
+
+    return hashlib.blake2s(session_id.encode("utf-8"), digest_size=16).hexdigest()
 
 
 def report_is_new(session_id: str, agent_id: str, file_key: str, report: str) -> bool:
@@ -235,7 +239,8 @@ def report_is_new(session_id: str, agent_id: str, file_key: str, report: str) ->
         base = seen_root()
         if base is None:
             return True
-        marker = base / session_key(session_id) / (session_key(agent_id) or "main") / marker_name(file_key)
+        agent_key = session_key(agent_id) if agent_id else "main"
+        marker = base / session_key(session_id) / agent_key / marker_name(file_key)
         if marker.is_file() and marker.read_text(encoding="utf-8") == report:
             return False
         marker.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
