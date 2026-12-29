@@ -50,7 +50,7 @@ def mem_path(root: Path | None = None) -> Path:
     return (root or Path.cwd()) / MEM_DIR
 
 
-def _is_project_mem_dir(candidate: Path) -> bool:
+def is_project_mem_dir(candidate: Path) -> bool:
     """True if `candidate` is a real, initialized project memory dir.
 
     `pjm init` always writes config.toml; the machine-wide global store at
@@ -69,12 +69,12 @@ def discover_mem_dir(start: Path | None = None) -> Path | None:
     """Walk up from `start` looking for `.projectmem/`, like git does for `.git/`.
 
     Returns the discovered .projectmem path, or None if none found in any
-    parent. Only initialized project dirs count — see _is_project_mem_dir.
+    parent. Only initialized project dirs count — see is_project_mem_dir.
     """
     cur = (start or Path.cwd()).resolve()
     for path in [cur, *cur.parents]:
         candidate = path / MEM_DIR
-        if _is_project_mem_dir(candidate):
+        if is_project_mem_dir(candidate):
             return candidate
     return None
 
@@ -94,7 +94,7 @@ def require_mem_dir(root: Path | None = None) -> Path:
     # walk-up — running pjm from $HOME must not mistake the global store
     # (`~/.projectmem/`, no config.toml) for a project.
     cwd_path = mem_path(None)
-    if _is_project_mem_dir(cwd_path):
+    if is_project_mem_dir(cwd_path):
         return cwd_path
     found = discover_mem_dir(None)
     if found is not None:
@@ -216,7 +216,7 @@ def registered_projects() -> list[Path]:
         if key in seen:
             continue
         seen.add(key)
-        if (record.path / MEM_DIR).is_dir():
+        if is_project_mem_dir(record.path / MEM_DIR):
             out.append(record.path)
     return out
 

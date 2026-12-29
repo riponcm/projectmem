@@ -35,7 +35,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from projectmem.project_registry import ProjectRecord, load_registry
-from projectmem.storage import MEM_DIR, discover_mem_dir
+from projectmem.storage import MEM_DIR, discover_mem_dir, is_project_mem_dir
 
 
 class ResolutionError(RuntimeError):
@@ -53,7 +53,7 @@ class Resolution:
 
 
 def _initialised(path: Path) -> bool:
-    return (path / MEM_DIR).is_dir()
+    return is_project_mem_dir(path / MEM_DIR)
 
 
 def _known() -> str:
