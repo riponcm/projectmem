@@ -15,6 +15,7 @@ from typer.testing import CliRunner
 from conftest import set_fake_home
 from projectmem import project_registry as reg
 from projectmem.cli import app
+from projectmem.global_memory import read_gotchas
 from projectmem.resolver import ResolutionError, resolve
 from projectmem.storage import initialize, registered_projects
 
@@ -24,6 +25,24 @@ def _project(tmp_path: Path, name: str) -> Path:
     root.mkdir()
     initialize(root)
     return root
+
+
+def test_note_from_a_subdirectory_uses_the_project_stack(tmp_path, monkeypatch):
+    project = _project(tmp_path, "backend")
+    (project / "requirements.txt").write_text("celery\n", encoding="utf-8")
+    example = project / "example"
+    example.mkdir()
+    (example / "requirements.txt").write_text("redis\n", encoding="utf-8")
+    monkeypatch.chdir(example)
+
+    note = "gotcha: celery retries can duplicate redis writes"
+    result = CliRunner().invoke(app, ["note", note])
+
+    assert result.exit_code == 0, result.exception
+    [lesson] = read_gotchas()
+    assert lesson["library"] == "celery"
+    assert lesson["source_project"] == "backend"
+    assert lesson["gotcha"] == note
 
 
 # ── registry ────────────────────────────────────────────────────────────
