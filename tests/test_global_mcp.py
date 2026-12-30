@@ -196,6 +196,60 @@ def test_registering_an_uninitialised_folder_is_refused(tmp_path, monkeypatch):
 
 # ── MCP routing ─────────────────────────────────────────────────────────
 
+def _home_with_global_store(tmp_path, monkeypatch) -> Path:
+    """A home folder holding only the machine-wide ~/.projectmem/ store."""
+    home = tmp_path / "home"
+    (home / ".projectmem" / "global").mkdir(parents=True)
+    set_fake_home(monkeypatch, home)
+    return home
+
+
+def test_the_global_store_is_not_a_project(tmp_path, monkeypatch):
+    """~/.projectmem/ has no config.toml, so the home folder is not a project."""
+    home = _home_with_global_store(tmp_path, monkeypatch)
+
+    with pytest.raises(ResolutionError, match="has no .projectmem/"):
+        resolve(pinned=home)
+    with pytest.raises(ResolutionError, match="has no .projectmem/"):
+        resolve(explicit=str(home))
+    with pytest.raises(ResolutionError, match="No project selected"):
+        resolve(roots=[home])
+
+    result = CliRunner().invoke(app, ["project", "register", str(home)])
+    assert result.exit_code == 1
+    assert not reg.load_registry().projects
+
+
+def test_a_home_folder_that_was_initialised_is_a_project(tmp_path, monkeypatch):
+    home = _home_with_global_store(tmp_path, monkeypatch)
+    initialize(home)
+
+    assert resolve(pinned=home).root == home
+
+
+def test_scanning_home_looks_past_the_global_store(tmp_path, monkeypatch):
+    home = _home_with_global_store(tmp_path, monkeypatch)
+    alpha = _project(home, "alpha")
+
+    result = CliRunner().invoke(app, ["project", "scan", str(home)])
+
+    assert result.exit_code == 0
+    assert [r.path for r in reg.load_registry().projects] == [alpha]
+
+
+def test_doctor_drops_a_home_folder_registered_by_mistake(tmp_path, monkeypatch):
+    home = _home_with_global_store(tmp_path, monkeypatch)
+    alpha = _project(home, "alpha")
+    reg.register(home)
+    reg.register(alpha)
+    assert registered_projects() == [alpha]
+
+    result = CliRunner().invoke(app, ["doctor", "--path", str(home), "--fix"])
+
+    assert "1 registered project(s) no longer have memory" in result.output
+    assert [r.path for r in reg.load_registry().projects] == [alpha]
+
+
 def test_one_server_writes_to_the_project_it_was_told(tmp_path, monkeypatch):
     """The whole point of global mode, and its worst failure mode."""
     monkeypatch.setenv("PROJECTMEM_HOME", str(tmp_path / "home"))

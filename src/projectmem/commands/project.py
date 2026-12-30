@@ -23,7 +23,7 @@ from projectmem.project_registry import (
     set_alias,
     unregister,
 )
-from projectmem.storage import MEM_DIR
+from projectmem.storage import MEM_DIR, is_project_mem_dir
 
 project_app = typer.Typer(
     help="Register projects so one MCP server can serve them all.",
@@ -40,7 +40,7 @@ def _line(record: ProjectRecord, active: str | None) -> str:
     mark = "●" if record.id == active else " "
     alias = f"  ({record.alias})" if record.alias else ""
     tags = f"  #{' #'.join(record.tags)}" if record.tags else ""
-    missing = "" if (record.path / MEM_DIR).is_dir() else "   ⚠ no memory here"
+    missing = "" if is_project_mem_dir(record.path / MEM_DIR) else "   ⚠ no memory here"
     return f" {mark} {record.id}{alias}{tags}\n     {record.path}{missing}"
 
 
@@ -51,7 +51,7 @@ def register_command(
 ) -> None:
     """Add a project to the registry."""
     root = path.expanduser().resolve()
-    if not (root / MEM_DIR).is_dir():
+    if not is_project_mem_dir(root / MEM_DIR):
         _fail(f"{root} has no {MEM_DIR}/ — run `pjm init` there first.")
     try:
         record = register(root, alias=alias)
@@ -88,10 +88,10 @@ def _find_projects(root: Path, max_depth: int) -> list[Path]:
         dirnames[:] = [
             d
             for d in dirnames
-            # keep .projectmem itself; skip other dotfiles and heavy folders
-            if d == MEM_DIR or (d not in _SKIP and not d.startswith("."))
+            # skip dotfolders, .projectmem included, and heavy folders
+            if d not in _SKIP and not d.startswith(".")
         ]
-        if MEM_DIR in dirnames:
+        if is_project_mem_dir(here / MEM_DIR):
             found.append(here)
             dirnames[:] = []  # a project inside a project is not a thing
     return found
