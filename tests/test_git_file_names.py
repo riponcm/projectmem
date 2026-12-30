@@ -5,14 +5,17 @@ git C-quotes a non-ASCII path unless it is asked for NUL-separated output, so
 """
 from __future__ import annotations
 
+import json
 import subprocess
 from pathlib import Path
 
 import pytest
 
+from projectmem import edit_hook
 from projectmem.commands import backfill, context, precheck
 from projectmem.models import Event
-from projectmem.storage import append_event, initialize
+from projectmem.safepath import unquote_git_name
+from projectmem.storage import append_event, initialize, read_events
 
 NAMES = ["src/café.py", "src/登录.py", "src/two words.py", "src/plain.py"]
 
@@ -74,3 +77,30 @@ def test_context_keeps_the_first_letter_of_an_unstaged_file(repo):
 def test_context_reads_status_names(repo):
     _edit_all(repo)
     assert sorted(context._get_git_status_files(repo)) == sorted(NAMES)
+
+
+def test_names_older_versions_saved_quoted_still_match(repo, capsys):
+    initialize(repo)
+    old = {
+        "type": "attempt", "outcome": "failed", "summary": "tried a global lock",
+        "files": [r'"src/caf\303\251.py"', r'"src/\347\231\273\345\275\225.py"', "src/plain.py"],
+    }
+    log = repo / ".projectmem" / "events.jsonl"
+    log.write_text(json.dumps(old) + "\n", encoding="utf-8")
+    assert read_events(repo)[0].files == ["src/café.py", "src/登录.py", "src/plain.py"]
+    assert "global lock" in edit_hook.ProjectMemory(repo).report("src/café.py")
+    assert r"caf\\303" in log.read_text(encoding="utf-8")  # the log itself is not rewritten
+
+
+@pytest.mark.parametrize("name", ['"', '""', r"src\303.py", r'"C:\new\dir"', '"a\\', r'"\q"', r'"\30"'])
+def test_other_names_are_left_alone(name):
+    assert unquote_git_name(name) == name
+
+
+def test_backfill_asks_git_for_names_only(repo, monkeypatch):
+    # With log.showSignature, the check of a signed commit is printed first.
+    asked = []
+    monkeypatch.setattr(backfill, "git_file_list", lambda args, root, timeout: asked.append((args, timeout)) or [])
+    backfill.get_commit_files("HEAD", repo)
+    [(args, timeout)] = asked
+    assert "--no-show-signature" in args and timeout >= 30  # a huge commit takes a while

@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 from typing import Any
 from uuid import uuid4
 
-from projectmem.safepath import visible_text
+from projectmem.safepath import unquote_git_name, visible_text
 
 
 VALID_EVENT_TYPES = {
@@ -210,7 +210,9 @@ class Event:
             issue_id=data.get("issue_id"),
             summary=data["summary"],
             outcome=data.get("outcome"),
-            files=list(data.get("files") or []),
+            files=[
+                unquote_git_name(f) if isinstance(f, str) else f for f in data.get("files") or []
+            ],
             command=data.get("command"),
             notes=data.get("notes"),
             git_commit=data.get("git_commit"),

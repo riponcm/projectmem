@@ -9,7 +9,13 @@ import sys
 import time
 from pathlib import Path
 
-from projectmem.safepath import NOT_SET_UP_SHORT, is_own_memory, problem, visible_text
+from projectmem.safepath import (
+    NOT_SET_UP_SHORT,
+    is_own_memory,
+    problem,
+    unquote_git_name,
+    visible_text,
+)
 
 LOG_ENV = "PJM_EDIT_HOOK_LOG"
 EVENTS_PATH = Path(".projectmem") / "events.jsonl"
@@ -71,6 +77,7 @@ class ProjectMemory:
             if kind:
                 files = self.files_of(event) or issue_files.get(text_of(event, "issue_id"), set())
                 mention_text = "" if kind == "decision" and files else text_of(event, "summary")
+                mention_text = mention_text.replace(self.lexical_prefix, "")
                 self.candidates.append((kind, event, files, mention_text))
 
     @staticmethod
@@ -86,7 +93,7 @@ class ProjectMemory:
         return events
 
     def normalized(self, path: str) -> str:
-        cleaned = LINE_SUFFIX.sub("", path.strip()).replace("\\", "/")
+        cleaned = LINE_SUFFIX.sub("", unquote_git_name(path.strip())).replace("\\", "/")
         if posixpath.isabs(cleaned):
             if cleaned.startswith(self.lexical_prefix):
                 return cleaned.removeprefix(self.lexical_prefix)
@@ -239,7 +246,7 @@ def session_key(session_id: str) -> str:
     # a shared prefix can suppress lessons for a different conversation.
     import hashlib
 
-    return hashlib.blake2s(session_id.encode("utf-8"), digest_size=16).hexdigest()
+    return hashlib.blake2s(session_id.encode("utf-8", "surrogatepass"), digest_size=16).hexdigest()
 
 
 def report_is_new(session_id: str, agent_id: str, file_key: str, report: str) -> bool:

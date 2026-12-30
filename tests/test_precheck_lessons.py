@@ -149,3 +149,13 @@ def test_a_file_named_in_a_summary_is_a_mention(tmp_path):
     for summary, event in zip(summaries, events):
         lines = _lesson_lines(_analyze_files(["src/auth.py"], [event], root=root))
         assert any(summary in line for line in lines), summary
+
+
+def test_a_full_path_in_a_summary_is_a_mention(tmp_path):
+    root = _project(tmp_path)
+    inside = Event(type="attempt", outcome="failed", summary=f"deadlocked in {root.as_posix()}/src/auth.py")
+    other = Event(type="attempt", outcome="failed", summary=f"broke {root.as_posix()}/backend/src/auth.py")
+
+    lines = _lesson_lines(_analyze_files(["src/auth.py"], [inside, other], root=root))
+
+    assert len(lines) == 1 and "deadlocked" in lines[0]

@@ -177,8 +177,9 @@ def detect_stack(root: Path) -> dict[str, Any]:
 
 
 # A TOML array of strings. Comments and brackets inside strings ("uvicorn[standard]")
-# do not end it.
-_TOML_STRING_ARRAY = r"""\[((?:[\s,]|#[^\n]*|"(?:[^"\\\n]|\\.)*"|'[^'\n]*')*)\]"""
+# do not end it. A comment runs to the end of its line: matching less of it, and
+# then the rest as strings, takes forever on an array that is never closed.
+_TOML_STRING_ARRAY = r"""\[((?:[\s,]|#[^\n]*(?![^\n])|"(?:[^"\\\n]|\\.)*"|'[^'\n]*')*)\]"""
 
 
 def _pep621_requirements(content: str) -> list[str]:
@@ -193,9 +194,9 @@ def _pep621_requirements(content: str) -> list[str]:
         return m.group(1) if m else ""
 
     project = table("project")
-    arrays = re.findall(rf"^dependencies\s*=\s*{_TOML_STRING_ARRAY}", project, re.MULTILINE)
+    arrays = re.findall(rf"^[ \t]*dependencies\s*=\s*{_TOML_STRING_ARRAY}", project, re.MULTILINE)
     arrays += re.findall(
-        rf"^[\w\"'.-]+\s*=\s*{_TOML_STRING_ARRAY}",
+        rf"^[ \t]*[\w\"'.-]+\s*=\s*{_TOML_STRING_ARRAY}",
         table("project.optional-dependencies"),
         re.MULTILINE,
     )

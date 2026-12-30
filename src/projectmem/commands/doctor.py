@@ -301,6 +301,16 @@ def _starts_the_old_way(path: Path) -> bool:
     return "-m,projectmem.mcp_server" in text.replace("-P,-m,projectmem.mcp_server", "")
 
 
+def _memory_is_gone(project: Path) -> bool:
+    try:
+        os.stat(project / MEM_DIR / "config.toml")
+    except PermissionError:
+        return False  # it may well be there
+    except OSError:
+        pass
+    return not is_project_mem_dir(project / MEM_DIR)
+
+
 def run(
     fix: bool = False,
     depth: int = 4,
@@ -364,7 +374,7 @@ def run(
         typer.secho(f"  {OK} All {len(found)} project(s) found are registered", fg=typer.colors.GREEN)
 
     # ── 2. registry entries whose memory is gone ──
-    stale = [r for r in registry.projects if not is_project_mem_dir(r.path / MEM_DIR)]
+    stale = [r for r in registry.projects if _memory_is_gone(r.path)]
     if stale:
         problems += 1
         typer.secho(f"\n  {WARN} {len(stale)} registered project(s) no longer have memory", fg=typer.colors.YELLOW)
@@ -380,7 +390,7 @@ def run(
     # ── 3. client configs still pinned to one repo ──
     refused = [
         found for record in registry.projects
-        if record.path.is_dir() and (found := memory_problem(record.path / ".projectmem"))
+        if os.path.isdir(record.path) and (found := memory_problem(record.path / ".projectmem"))
     ]
     if refused:
         problems += 1

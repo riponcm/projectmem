@@ -11,6 +11,8 @@ regressions are loud.
 """
 from __future__ import annotations
 import json
+import subprocess
+import sys
 
 import io
 from pathlib import Path
@@ -116,6 +118,22 @@ def test_detect_stack_reads_pep621_dependencies(tmp_path: Path) -> None:
         "stripe",
         "uvicorn",
     ]
+
+
+def test_pyproject_with_indented_keys(tmp_path):
+    (tmp_path / "pyproject.toml").write_text(
+        '[project]\n  dependencies = ["stripe"]\n'
+        '[project.optional-dependencies]\n  dev = [\n    "ruff",\n  ]\n'
+    )
+    assert detect_stack(tmp_path)["libraries"] == ["ruff", "stripe"]
+
+
+def test_a_half_edited_pyproject_does_not_hang(tmp_path):
+    (tmp_path / "pyproject.toml").write_text(
+        '[project]\ndependencies = [\n' + '    # "foo",\n' * 25  # never closed
+    )
+    code = "import sys, pathlib; from projectmem.global_memory import detect_stack; detect_stack(pathlib.Path(sys.argv[1]))"
+    subprocess.run([sys.executable, "-c", code, str(tmp_path)], check=True, timeout=15)
 
 
 def test_detect_stack_reads_poetry_dependencies(tmp_path: Path) -> None:

@@ -98,4 +98,6 @@ def run(limit: int = 20, root: Path | None = None) -> None:
 
 
 def get_commit_files(commit_hash: str, root: Path) -> list[str]:
-    return git_file_list(["show", "--name-only", "--pretty=format:", "-z", commit_hash], root)
+    # log.showSignature would print the signature check in front of the first name.
+    args = ["show", "--no-show-signature", "--name-only", "--pretty=format:", "-z", commit_hash]
+    return git_file_list(args, root, timeout=60)

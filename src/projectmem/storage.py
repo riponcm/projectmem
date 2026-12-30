@@ -59,10 +59,14 @@ def is_project_mem_dir(candidate: Path) -> bool:
     from any directory under $HOME that lacks its own project would land on
     the global store and misread it as project memory (0.1.4 fix — writes
     were silently accreting into `~/.projectmem/events.jsonl`).
+
+    A project that lost its config.toml but still has its log counts as well.
+    `os.path` rather than `Path`, which raises on a folder it may not read.
     """
-    return (
-        candidate.is_dir()
-        and (candidate / CONFIG_FILE).exists()
+    if os.path.isfile(candidate / CONFIG_FILE):
+        return True
+    return os.path.isfile(candidate / EVENTS_FILE) and not (
+        os.path.exists(candidate / "global") or os.path.exists(candidate / "projects.json")
     )
 
 
@@ -926,7 +930,7 @@ def latest_open_issue_within(
     return None
 
 
-def git_file_list(args: list[str], root: Path) -> list[str]:
+def git_file_list(args: list[str], root: Path, timeout: int = 5) -> list[str]:
     """The NUL-separated entries of a git command run with ``-z``.
 
     Without ``-z`` git C-quotes a non-ASCII path, and
@@ -940,7 +944,7 @@ def git_file_list(args: list[str], root: Path) -> list[str]:
             cwd=root,
             check=True,
             capture_output=True,
-            timeout=5,
+            timeout=timeout,
             stdin=subprocess.DEVNULL,
         )
     except (OSError, subprocess.CalledProcessError, subprocess.TimeoutExpired):

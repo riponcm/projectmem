@@ -187,6 +187,7 @@ def test_subagent_sees_lessons_its_parent_already_saw(project: Path, hook: Hook)
 @pytest.mark.parametrize(("first", "second"), [
     ("team:review", "team/review"),
     ("s" * 128 + "a", "s" * 128 + "b"),
+    ("\ud800", "\ud801"),
 ])
 def test_distinct_sessions_keep_independent_lessons(
     project: Path, hook: Hook, first: str, second: str,

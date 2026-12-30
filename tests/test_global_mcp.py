@@ -7,6 +7,7 @@ landed, not on whether it worked.
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 
 import pytest
@@ -15,9 +16,10 @@ from typer.testing import CliRunner
 from conftest import set_fake_home
 from projectmem import project_registry as reg
 from projectmem.cli import app
+from projectmem.commands import doctor
 from projectmem.global_memory import read_gotchas
 from projectmem.resolver import ResolutionError, resolve
-from projectmem.storage import initialize, registered_projects
+from projectmem.storage import initialize, is_project_mem_dir, registered_projects
 
 
 def _project(tmp_path: Path, name: str) -> Path:
@@ -911,3 +913,38 @@ def test_doctor_ignores_configs_that_never_mention_projectmem(tmp_path, monkeypa
 
     doctor._reverted_configs([])
     assert str(cfg) not in doctor._load_state()
+
+
+def test_a_project_that_lost_its_config_is_kept(tmp_path, monkeypatch):
+    home = tmp_path / "home"
+    home.mkdir()
+    set_fake_home(monkeypatch, home)
+    root = _project(tmp_path, "real")
+    reg.register(root)
+    (root / ".projectmem" / "config.toml").unlink()
+
+    result = CliRunner().invoke(app, ["doctor", "--fix"])
+
+    assert result.exit_code in (0, 1), result.exception
+    assert [r.path for r in reg.load_registry().projects] == [root.resolve()]
+    assert resolve(str(root)).root == root.resolve()
+
+
+def test_the_global_store_with_a_stray_log_is_not_a_project(tmp_path):
+    store = tmp_path / ".projectmem"
+    (store / "global").mkdir(parents=True)
+    (store / "events.jsonl").write_text("")
+    assert not is_project_mem_dir(store)
+
+
+@pytest.mark.skipif(not hasattr(os, "geteuid") or os.geteuid() == 0, reason="needs folder permissions")
+def test_an_unreadable_folder_is_neither_a_crash_nor_gone(tmp_path):
+    parent = tmp_path / "locked"
+    parent.mkdir()
+    root = _project(parent, "real")
+    parent.chmod(0)
+    try:
+        assert not is_project_mem_dir(root / ".projectmem")
+        assert not doctor._memory_is_gone(root)
+    finally:
+        parent.chmod(0o755)

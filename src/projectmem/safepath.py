@@ -338,6 +338,31 @@ def module_args(module: str) -> list[str]:
     return [*safe, "-m", module]
 
 
+def unquote_git_name(name: str) -> str:
+    """The real name behind git's quoted form of it.
+
+    `pjm backfill` before 0.3.9 saved a non-ASCII file as "src/caf\\303\\251.py",
+    quotes included.
+    """
+    if len(name) < 3 or "\\" not in name or name[0] != '"' or name[-1] != '"':
+        return name
+    plain = {"a": 7, "b": 8, "t": 9, "n": 10, "v": 11, "f": 12, "r": 13, '"': 34, "\\": 92}
+    out, rest = bytearray(), name[1:-1]
+    while rest:
+        if rest[0] != "\\":
+            out += rest[0].encode("utf-8", "replace")
+            rest = rest[1:]
+        elif rest[1:4].isascii() and len(rest) > 3 and all(c in "01234567" for c in rest[1:4]):
+            out.append(int(rest[1:4], 8) & 255)
+            rest = rest[4:]
+        elif rest[1:2] in plain and rest[1:2]:
+            out.append(plain[rest[1]])
+            rest = rest[2:]
+        else:
+            return name  # not written by git
+    return out.decode("utf-8", errors="replace")
+
+
 def which(name: str) -> str | None:
     """`shutil.which`, minus the current folder, which Windows searches first."""
     import shutil

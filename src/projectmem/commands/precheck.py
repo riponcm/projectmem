@@ -297,7 +297,7 @@ def _analyze_files(
 
     for file_path in files:
         # Find all events referencing this file
-        file_events = _events_for_file(file_path, events, root, live_paths)
+        file_events = _events_for_file(file_path, events, root, live_paths, root_posix)
 
         if not file_events:
             continue
@@ -455,6 +455,7 @@ def _events_for_file(
     events: list[Event],
     root: Path | None = None,
     live_paths: list[tuple[Event, frozenset[str]]] | None = None,
+    root_posix: str | None = None,
 ) -> list[Event]:
     """Return all live events that reference this file.
 
@@ -462,18 +463,28 @@ def _events_for_file(
     strength of a decision they explicitly retired is worse than not warning
     at all — it makes the memory look wrong at the moment it interrupts you.
 
-    ``live_paths`` is ``_live_event_paths(events, root)``; pass it when asking
-    about several files so the log is normalized once.
+    ``live_paths`` is ``_live_event_paths(events, root)``; pass it, and
+    ``root_posix``, when asking about several files so each is worked out once.
     """
+    root_posix = root_posix or root_posix_of(root)
     if live_paths is None:
-        live_paths = _live_event_paths(events, root)
+        live_paths = _live_event_paths(events, root, root_posix)
     mentioned = mention_pattern(file_path)
+    # A note may give the full path; inside the project it means the same file.
+    prefixes = {root_posix + "/", f"{(root or Path.cwd()).as_posix()}/"}
+
+    def in_summary(text: str) -> bool:
+        if file_path not in text:
+            return False
+        for prefix in prefixes:
+            text = text.replace(prefix, "")
+        return bool(mentioned.search(text))
+
     return [
         e for e, paths in live_paths
         # Direct files list or location field, then a summary mention.
         # `api.py` is not mentioned by "test_api.py", nor `app.js` by "app.json".
-        if file_path in paths
-        or (file_path in e.summary and mentioned.search(e.summary))
+        if file_path in paths or in_summary(e.summary)
     ]
 
 
