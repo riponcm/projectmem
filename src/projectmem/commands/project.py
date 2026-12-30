@@ -16,6 +16,7 @@ from projectmem.project_registry import (
     ProjectRecord,
     RegistryError,
     add_tag,
+    NOT_YOURS,
     load_registry,
     register,
     remove_tag,
@@ -144,12 +145,17 @@ def scan_command(
     if dry_run:
         typer.echo(f"\n{len(fresh)} would be registered. Re-run without --dry-run.")
         return
+    added = 0
     for project in fresh:
         try:
             register(project)
+            added += 1
         except RegistryError as exc:
             typer.secho(f"  {FAIL} {project}: {exc}", fg=typer.colors.RED)
-    typer.secho(f"\n{OK} Registered {len(fresh)} project(s).", fg=typer.colors.GREEN)
+    if not added:
+        return
+    typer.secho(f"\n{OK} Registered {added} project(s).", fg=typer.colors.GREEN)
+    typer.echo(f"  {NOT_YOURS}")
     typer.echo("  One MCP server now reaches them all — `pjm project list`.")
 
 

@@ -603,6 +603,14 @@ def get_global_gotchas(
     Read-only. Reads from ~/.projectmem/global/ (cross-project memory,
     not this repo's .projectmem/)."""
     from projectmem.global_memory import read_gotchas
+    from projectmem.storage import shares_globally
+
+    try:
+        private = not shares_globally(_root_for(project))
+    except Exception:
+        private = False  # no project meant: the store itself was asked for
+    if private:
+        return "This project was set up with `--no-global`, so it receives no shared lessons."
     gotchas = read_gotchas()  # cross-project store, not this repo's memory
     if library:
         gotchas = [g for g in gotchas if library.lower() in g.get("library", "").lower()]

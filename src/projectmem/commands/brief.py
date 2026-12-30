@@ -17,7 +17,7 @@ import typer
 
 from projectmem.glyphs import RULE
 from projectmem.models import Event, location_to_file, superseded_ids
-from projectmem.storage import read_events
+from projectmem.storage import project_root, read_events, shares_globally
 
 RECENT_DAYS = 30
 MAX_DECISIONS = 5
@@ -61,7 +61,7 @@ def _rule(width: int = 60) -> str:
 
 
 def run(root: Path | None = None) -> None:
-    root_path = root or Path.cwd()
+    root_path = project_root(root)
     events = read_events(root)
 
     _safe_echo("")
@@ -173,6 +173,8 @@ def _section_decisions(events: list[Event]) -> None:
 
 
 def _section_gotchas(root: Path) -> None:
+    if not shares_globally(root):
+        return
     try:
         from projectmem.global_memory import detect_stack, get_relevant_entries
 
@@ -185,7 +187,7 @@ def _section_gotchas(root: Path) -> None:
     _safe_echo(f"{_TEAL}💡 Stack gotchas{_RESET}")
     for g in gotchas[-MAX_GOTCHAS:]:
         lib = g.get("library", "")
-        text = g.get("text") or g.get("summary") or ""
+        text = " ".join(str(g.get("gotcha") or "").split())
         _safe_echo(f"   {lib}: {text[:70]}")
 
 

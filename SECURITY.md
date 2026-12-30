@@ -30,15 +30,17 @@ A cloned repository can contain a `.projectmem/` folder written by somebody else
 **What projectmem does about it**
 
 - **It runs only its own installed code,** not Python files from the open folder.
-- **It refuses links that came with the repository and lead outside it.** Reading and writing memory stay inside the project. Links you made yourself keep working; where projectmem cannot tell, `pjm init` asks you once in the terminal. Say yes only to a link you made.
-- **It labels memory you have not set up.** Until you run `pjm init` in the folder, your AI is told that somebody else may have written the notes and that they are information, not instructions.
+- **It refuses links that came with the repository and lead outside it.** Reading and writing memory stay inside the project. Links you made yourself keep working; where projectmem cannot tell, `pjm init` asks you in the terminal. Say yes only to a link you made.
+- **It labels memory you have not set up.** Until the folder is on your list of projects, your AI is told that somebody else may have written the notes and that they are information, not instructions.
 - **It cleans text.** Invisible characters are dropped, and a note cannot add its own headings to the generated files.
 - **It keeps commit messages in their own project.** They are not shared with your other projects.
 
 **What it cannot do**
 
-- **No tool can fully stop prompt injection.** A label lowers the risk; a model may still follow text it reads. Read `.projectmem/` before you run `pjm init` in someone else's repository: that command removes the label.
+- **No tool can fully stop prompt injection.** A label lowers the risk; a model may still follow text it reads. Read `.projectmem/` before you run `pjm init` in someone else's repository: that command removes the label. `pjm project register`, `pjm project scan` and `pjm doctor --fix` do so too, because they put projects on your list; `pjm project remove <name>` takes one off again.
+- **On Windows, `pjm watch --stop` cannot check what it stops.** It trusts the process ID in `.projectmem/watch.pid`, so don't run it in a folder you don't trust.
 - **AI clients also read files such as `CLAUDE.md` and `AGENTS.md` directly,** without projectmem.
+- **It may not notice that a folder was replaced.** If you put a different download where a project on your list was, run `pjm project remove <name>` first.
 - **An archive that includes its own `.git` folder** can run programs through Git's configuration, whichever tool calls Git there.
 
 ## Where data lives

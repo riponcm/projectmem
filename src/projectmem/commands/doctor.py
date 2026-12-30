@@ -32,6 +32,7 @@ from projectmem.commands.project import _find_projects
 from projectmem.project_registry import (
     registry_path,
     RegistryError,
+    NOT_YOURS,
     load_registry,
     register,
     unregister,
@@ -364,12 +365,16 @@ def run(
         if len(missing) > 10:
             typer.echo(f"      … and {len(missing) - 10} more")
         if fix:
+            added = 0
             for project in missing:
                 try:
                     register(project)
+                    added += 1
                 except RegistryError as exc:
                     typer.secho(f"      {FAIL} {project}: {exc}", fg=typer.colors.RED)
-            typer.secho(f"  {OK} Registered {len(missing)}", fg=typer.colors.GREEN)
+            if added:
+                typer.secho(f"  {OK} Registered {added}", fg=typer.colors.GREEN)
+                typer.echo(f"    {NOT_YOURS}")
     else:
         typer.secho(f"  {OK} All {len(found)} project(s) found are registered", fg=typer.colors.GREEN)
 

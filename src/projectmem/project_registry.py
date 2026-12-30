@@ -27,7 +27,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from projectmem.safepath import memory_problem
+from projectmem.safepath import memory_problem, is_same_folder, remember_folder, remember_refused
 
 SCHEMA_VERSION = 1
 DEFAULT_BRAIN = "coding"
@@ -282,6 +282,12 @@ def save_registry(registry: Registry, path: Path | None = None) -> None:
 
 # ── operations ──────────────────────────────────────────────────────────
 
+NOT_YOURS = (
+    "Registered projects count as yours: your AI gets their notes without a warning. "
+    "Remove one somebody else wrote with `pjm project remove <name>`."
+)
+
+
 def register(root: Path, alias: str | None = None) -> ProjectRecord:
     """Add a project (idempotent by resolved path). Returns the record."""
     try:
@@ -291,16 +297,21 @@ def register(root: Path, alias: str | None = None) -> ProjectRecord:
 
     registry = load_registry()
     existing = next((r for r in registry.projects if r.path == resolved), None)
+    same = is_same_folder(resolved) if existing else False
+    if not same:  # a new project, or another folder in the place of a listed one
+        if same is None:
+            remember_folder(resolved)
+        else:
+            found = memory_problem(resolved / ".projectmem")
+            if found:
+                raise RegistryError(found)
+            if alias is not None and existing is None:
+                _require_free_alias(registry, alias)
+            remember_refused(resolved)
     if existing is not None:
         if alias and alias != existing.alias:
             return set_alias(existing.id, alias)
         return existing
-
-    found = memory_problem(resolved / ".projectmem")
-    if found:
-        raise RegistryError(found)
-    if alias is not None:
-        _require_free_alias(registry, alias)
     ident = _unique_id(slugify(resolved.name), {r.id for r in registry.projects})
     stamp = _now()
     record = ProjectRecord(

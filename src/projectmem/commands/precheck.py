@@ -16,6 +16,7 @@ Usage:
 """
 from __future__ import annotations
 
+import os
 import re
 import subprocess
 import sys
@@ -29,8 +30,16 @@ import typer
 from projectmem.edit_hook import mention_pattern
 from projectmem.glyphs import RULE
 from projectmem.models import Event, location_to_file, superseded_ids
+from projectmem.safepath import checkout
 from projectmem.staleness import is_memory_path, project_relative, root_posix_of
-from projectmem.storage import MEM_DIR, git_file_list, read_events, require_mem_dir
+from projectmem.storage import (
+    MEM_DIR,
+    ProjectMemError,
+    discover_mem_dir,
+    git_file_list,
+    read_events,
+    require_mem_dir,
+)
 
 
 # ── Thresholds ──
@@ -164,6 +173,14 @@ def _remaining(expiry: datetime) -> str:
     return f"{hours}h{mins:02d}m" if mins else f"{hours}h"
 
 
+def _from_root(name: str, root: Path) -> str:
+    """A file named from a subfolder, as the project knows it."""
+    if os.path.isabs(name) or (not os.path.exists(name) and (root / name).exists()):
+        return name
+    here = os.path.join(os.path.realpath(os.getcwd()), name)
+    return Path(os.path.relpath(here, os.path.realpath(root))).as_posix()
+
+
 def run(
     level: str = SEVERITY_WARN,
     working: bool = False,
@@ -178,7 +195,15 @@ def run(
 
     # Guard: only run if .projectmem exists
     if not (root_path / MEM_DIR).exists():
-        return
+        found = None if root else discover_mem_dir()
+        # Below the project, but not in another repository inside it: the git
+        # hook runs there too and has nothing to say about that repository.
+        if found is None or not (
+            files or checkout(str(found.parent)) == checkout(str(root_path.resolve()))
+        ):
+            return
+        root_path = found.parent
+        files = [_from_root(name, root_path) for name in files or []]
 
     # Snooze management actions short-circuit the check itself.
     if unsnooze:
@@ -226,6 +251,9 @@ def run(
     # Read events and build warnings
     try:
         events = read_events(root_path)
+    except ProjectMemError as exc:
+        _safe_echo(f"projectmem: no warnings were checked. {exc}", err=True)
+        return
     except Exception:
         return  # Silent if memory can't be read
 

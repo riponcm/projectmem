@@ -23,8 +23,9 @@ import typer
 from projectmem import NO_CURRENT_FOLDER, SET_NO_CURRENT_FOLDER
 from projectmem.glyphs import RULE
 from projectmem.commands.context import generate_context
-from projectmem.safepath import which
+from projectmem.safepath import NOT_SET_UP, is_own_memory, which
 from projectmem.storage import (
+    project_root,
     ensure_gitignore_entry,
     leaves_project,
     read_events,
@@ -73,7 +74,7 @@ def run(
     root: Path | None = None,
 ) -> None:
     """Wrap an AI agent session with project memory context."""
-    root_path = root or Path.cwd()
+    root_path = project_root(root)
     require_mem_dir(root_path)
 
     # Normalize agent name
@@ -117,6 +118,8 @@ def run(
     )
 
     context_md = result["markdown"]
+    if not is_own_memory(root_path):
+        context_md = f"> {NOT_SET_UP}\n\n{context_md}"
     tokens_used = result["tokens_used"]
     level = result["compression_level"]
 
@@ -134,7 +137,7 @@ def run(
     elif injection == "message_prefix":
         _inject_message_prefix(root_path, context_md, config, tokens_used)
     elif injection == "clipboard":
-        _inject_clipboard(context_md, tokens_used)
+        _inject_clipboard(root_path, context_md, tokens_used)
 
     # Launch the agent if it has a CLI command
     cmd = config.get("command")
@@ -236,25 +239,24 @@ def _inject_message_prefix(
     )
 
 
-def _inject_clipboard(context_md: str, tokens_used: int) -> None:
+def _inject_clipboard(root: Path, context_md: str, tokens_used: int) -> None:
     """Copy context to clipboard."""
     try:
         if sys.platform == "darwin":
             proc = subprocess.Popen(
-                ["pbcopy"], stdin=subprocess.PIPE, timeout=5
+                ["pbcopy"], stdin=subprocess.PIPE
             )
-            proc.communicate(context_md.encode("utf-8"))
+            proc.communicate(context_md.encode("utf-8"), timeout=5)
         elif sys.platform.startswith("linux"):
             proc = subprocess.Popen(
                 ["xclip", "-selection", "clipboard"],
                 stdin=subprocess.PIPE,
-                timeout=5,
             )
-            proc.communicate(context_md.encode("utf-8"))
+            proc.communicate(context_md.encode("utf-8"), timeout=5)
         else:
             # Fallback: write to file
             _inject_message_prefix(
-                Path.cwd(), context_md, {}, tokens_used
+                root, context_md, {}, tokens_used
             )
             return
 
@@ -268,7 +270,7 @@ def _inject_clipboard(context_md: str, tokens_used: int) -> None:
             f"\033[33m[projectmem]\033[0m Clipboard not available. "
             f"Context saved to .projectmem/context_inject.md"
         )
-        context_file = Path.cwd() / ".projectmem" / "context_inject.md"
+        context_file = root / ".projectmem" / "context_inject.md"
         _write_context_file(context_file, context_md)
 
 

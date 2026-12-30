@@ -13,6 +13,7 @@ Usage:
 from __future__ import annotations
 
 import os
+import re
 import signal
 import subprocess
 import sys
@@ -195,6 +196,10 @@ def _running_pid(root: Path | None = None) -> int | None:
     return None
 
 
+# `python -m projectmem.cli watch --worker`, or `/path/to/pjm watch` in the foreground.
+_OUR_WATCHER = re.compile(r"projectmem\.cli\b.*\bwatch\b|\b(?:pjm|projectmem)\s+watch\b")
+
+
 def _is_another_program(pid: int) -> bool:
     """True when `ps` shows that this pid is plainly not a watcher."""
     if sys.platform.startswith("win"):
@@ -207,7 +212,7 @@ def _is_another_program(pid: int) -> bool:
         ).stdout.strip()
     except (OSError, subprocess.TimeoutExpired):
         return False
-    return bool(shown) and "watch" not in shown
+    return bool(shown) and not _OUR_WATCHER.search(shown)
 
 
 def _cleanup_pid_file(root: Path | None = None) -> None:
@@ -293,6 +298,14 @@ def _run_worker(root: Path | None = None) -> None:
         _cleanup_pid_file(root_path)
 
 
+def _worker_args(safe_flag: bool = sys.version_info >= (3, 11)) -> list[str]:
+    """Python arguments that start projectmem without the project's own code."""
+    if safe_flag:
+        return module_args("projectmem.cli")
+    # Python 3.10 has no `-P`, and `-m` would look in the project first.
+    return ["-c", "import sys; del sys.path[0]; from projectmem.cli import app; app()"]
+
+
 def _run_as_daemon(root: Path | None = None) -> None:
     """Spawn detached background process and run watch loop."""
     root_path = (root or Path.cwd()).resolve()
@@ -304,7 +317,7 @@ def _run_as_daemon(root: Path | None = None) -> None:
         typer.echo(f"\033[31mprojectmem:\033[0m Cannot open log file: {e}", err=True)
         return
 
-    cmd = [sys.executable, *module_args("projectmem.cli"), "watch", "--worker"]
+    cmd = [sys.executable, *_worker_args(), "watch", "--worker"]
 
     try:
         if sys.platform.startswith("win"):

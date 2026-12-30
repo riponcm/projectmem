@@ -125,7 +125,7 @@ VALID_CAPTURE_SOURCES = {
 VALID_CONFIDENCE_LEVELS = {"high", "medium", "low"}
 
 
-_HEADING_IN_TEXT = re.compile(r"(\n[ ]{0,3})(#{1,6}\s)")
+_HEADING_IN_TEXT = re.compile(r"((?:\r\n?|\n)[ ]{0,3})(#{1,6}\s)")
 
 
 def without_headings(text: str) -> str:

@@ -22,11 +22,11 @@ from typing import Any
 import typer
 
 from projectmem.models import Event, location_to_file, superseded_ids, without_headings
+from projectmem.safepath import NOT_SET_UP, is_own_memory
 from projectmem.storage import (
+    project_root,
     git_file_list,
     read_events,
-    require_mem_dir,
-    summary_path,
     project_map_path,
 )
 
@@ -279,7 +279,7 @@ def _build_warnings(
                 summary = _smart_truncate(summary, 60)
             elif level == "ultra":
                 summary = _smart_truncate(summary, 100)
-            loc = f" [{event.location}]" if event.location and level != "emergency" else ""
+            loc = f" [{without_headings(event.location)}]" if event.location and level != "emergency" else ""
             age = _age_label(event.timestamp)
             warnings.append(f"- FAILED: {summary}{loc} ({age})")
             if len(warnings) >= (3 if level in ("ultra", "emergency") else 8):
@@ -331,7 +331,7 @@ def _build_fixes(
                 summary = _smart_truncate(summary, 80)
             files_str = ""
             if event.files and level in ("full", "compressed"):
-                files_str = "\n  Files: " + ", ".join(event.files[:3])
+                files_str = "\n  Files: " + without_headings(", ".join(event.files[:3]))
             line = f"- Fixed: {summary} ({_age_label(event.timestamp)}){files_str}\n"
             if chars + len(line) > char_remaining:
                 break
@@ -368,7 +368,7 @@ def _build_file_gotchas(
             label = event.type.upper()
             if event.outcome:
                 label += f" ({event.outcome})"
-            file_events[f].append(f"{label}: {_smart_truncate(event.summary, 60)}")
+            file_events[f].append(f"{label}: {without_headings(_smart_truncate(event.summary, 60))}")
 
     if not file_events:
         return ""
@@ -376,7 +376,7 @@ def _build_file_gotchas(
     lines: list[str] = ["### File Gotchas\n"]
     chars = 0
     for f, notes in sorted(file_events.items(), key=lambda x: -len(x[1]))[:5]:
-        line = f"- `{f}`: {notes[0]}\n"
+        line = f"- `{without_headings(f)}`: {notes[0]}\n"
         if chars + len(line) > char_remaining:
             break
         lines.append(line)
@@ -462,7 +462,7 @@ def run(
     root: Path | None = None,
 ) -> None:
     """Generate and print context within token budget."""
-    require_mem_dir(root)
+    root = project_root(root)
     events = read_events(root)
 
     # Parse --recent
@@ -485,6 +485,8 @@ def run(
         recent_days=recent_days,
         root=root,
     )
+    if not is_own_memory(root):
+        result["markdown"] = f"> {NOT_SET_UP}\n\n{result['markdown']}"
 
     if fmt == "json":
         # Include markdown as a field in JSON

@@ -283,7 +283,7 @@ def collect_files(events: list[Event]) -> list[str]:
         for path in paths:
             if path and not path.startswith(MEMORY_DIR_PREFIX):
                 counts[path] += 1
-    return sorted(counts, key=lambda path: -counts[path])
+    return sorted(counts, key=lambda path: (-counts[path], path))
 
 
 def infer_file_mentions(text: str) -> list[str]:

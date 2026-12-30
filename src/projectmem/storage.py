@@ -5,6 +5,9 @@ import os
 import re
 import subprocess
 import sys
+import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 from projectmem.models import Event
@@ -149,6 +152,11 @@ def plan_path(root: Path | None = None) -> Path:
 
 def issues_dir(root: Path | None = None) -> Path:
     return require_mem_dir(root) / ISSUES_DIR
+
+
+def project_root(root: Path | None = None) -> Path:
+    """`root`, or the project the current folder belongs to."""
+    return root or require_mem_dir().parent
 
 
 def initialize(root: Path | None = None) -> Path:
@@ -664,6 +672,7 @@ def ensure_gitignore_entry(
         f"{MEM_DIR}/{EVENTS_FILE}",
         f"{MEM_DIR}/watch.pid",
         f"{MEM_DIR}/watch.log",
+        f"{MEM_DIR}/precheck.snooze",
         f"{MEM_DIR}/structure.json",
         f"{MEM_DIR}/viz.html",
         f"{MEM_DIR}/context_inject.md",
@@ -736,6 +745,42 @@ def append_jsonl(path: Path, record: dict) -> None:
         joiner = ""
     with path.open("a", encoding="utf-8") as handle:
         handle.write(joiner + json.dumps(record, sort_keys=True) + "\n")
+
+
+@contextmanager
+def issue_lock(root: Path | None = None) -> Iterator[None]:
+    """Held from reading the last issue number to writing the next one.
+
+    Without it two sessions that log an issue at the same moment get the same
+    number, and one fix closes both. Best effort: after a few seconds, or where
+    the file cannot be created, the issue is logged anyway.
+    """
+    lock = require_mem_dir(root) / ".issue.lock"
+    held, give_up = False, time.monotonic() + 5
+    while time.monotonic() < give_up:
+        try:
+            os.close(os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY))
+            held = True
+            break
+        except FileExistsError:
+            try:
+                if time.time() - lock.stat().st_mtime > 10:  # its process was killed
+                    lock.unlink()
+            except OSError:
+                pass
+        except OSError as error:
+            # Windows says "denied" for a moment while the file is being deleted.
+            if os.name != "nt" or not isinstance(error, PermissionError):
+                break
+        time.sleep(0.02)
+    try:
+        yield
+    finally:
+        if held:
+            try:
+                lock.unlink()
+            except OSError:
+                pass
 
 
 def append_event(event: Event, root: Path | None = None, share: bool = True) -> Event:

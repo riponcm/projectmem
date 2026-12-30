@@ -17,6 +17,7 @@ import json
 import os
 import re
 import sys
+import unicodedata
 from pathlib import Path
 
 GIT_DIR_NAMES = {".git", "git~1"}
@@ -82,13 +83,72 @@ def _link_name(link: Path) -> str:
     return os.path.join(os.path.realpath(link.parent), link.name)
 
 
-def confirm_link(link: Path) -> None:
-    links = {**_confirmed_links(), _link_name(link): os.path.realpath(link)}
+def _save_links(new: dict[str, str]) -> None:
+    links = {**_confirmed_links(), **new}
     _home().mkdir(parents=True, exist_ok=True)
     (_home() / "links.json").write_text(json.dumps(links, indent=2) + "\n", encoding="utf-8")
 
 
-def _checkout(folder: str) -> str:
+def confirm_link(link: Path) -> None:
+    _save_links({_link_name(link): os.path.realpath(link)})
+
+
+def refused_beside(root: Path) -> list[tuple[Path, str]]:
+    """Refused links among the files projectmem reads or writes outside `.projectmem/`."""
+    from projectmem.global_memory import STACK_DETECTORS
+
+    names = (
+        "CLAUDE.md", "AGENTS.md", ".cursorrules", ".gitignore",
+        ".claude/settings.json", ".codex/hooks.json",
+        *(detector["file"] for detector in STACK_DETECTORS),
+    )
+    return list(dict.fromkeys(r for name in names if (r := refused_link(root / name, root))))
+
+
+def remember_refused(root: Path) -> None:
+    """Called just before a project is listed.
+
+    From then on an untracked link counts as the user's. The ones that are there
+    already may have come in a download, where nothing is tracked, so they stay
+    refused until the user confirms them.
+    """
+    _save_links({_link_name(link): "" for link, _ in refused_beside(root)})
+    remember_folder(root)
+
+
+def _fold(name: str) -> str:
+    """One spelling for the names that macOS and Windows take for the same file."""
+    return unicodedata.normalize("NFC", name).casefold()
+
+
+def _is_declined(link: Path) -> bool:
+    name = _fold(_link_name(link))
+    return any(not real and _fold(known) == name for known, real in _confirmed_links().items())
+
+
+def _folder_marks(root: Path) -> list[str]:
+    """What a folder keeps when it is renamed, and a new one in its place lacks."""
+    info = os.stat(root)
+    born = getattr(info, "st_birthtime_ns", None) or getattr(info, "st_birthtime", None)
+    return [f"inode {info.st_ino}", *([f"born {born}"] if born else [])]
+
+
+def remember_folder(root: Path) -> None:
+    _save_links({f"folder:{os.path.realpath(root)}": " / ".join(_folder_marks(root))})
+
+
+def is_same_folder(root: Path) -> bool | None:
+    """False when another folder has taken the place of the one that was set up, such
+    as a newer download; None for a project listed before 0.3.9, where nothing is known."""
+    links, name = _confirmed_links(), f"folder:{os.path.realpath(root)}"
+    known = links.get(name) or next((v for k, v in links.items() if _fold(k) == _fold(name)), None)
+    if known is None:
+        return None
+    # One is enough: a restored copy or a network drive may change the other.
+    return bool(set(known.split(" / ")) & set(_folder_marks(root)))
+
+
+def checkout(folder: str) -> str:
     """The closest folder upwards with a `.git`, or "". Found without git, which can
     be led to another repository: a folder shaped like a bare one counts as one."""
     for top in (Path(folder), *Path(folder).parents):
@@ -135,9 +195,10 @@ def _whose_link(link: Path, real: str, root: Path) -> str:
 
 
 def _judge_link(link: Path, real: str, root: Path) -> str:
-    if _confirmed_links().get(_link_name(link)) == real:
+    known = _confirmed_links().get(_link_name(link))
+    if known == real:
         return "own"
-    top = _checkout(os.path.realpath(root))
+    top = checkout(os.path.realpath(root))
     tracked = _is_tracked(link, top) if top else False
     if tracked and _inside(real, top) and (
         # e.g. the packages of a monorepo share one memory folder. A file has to be
@@ -146,12 +207,13 @@ def _judge_link(link: Path, real: str, root: Path) -> str:
         or run_git(Path(top), "ls-files", "--", os.path.relpath(real, os.path.realpath(top)))
     ):
         return "repo"
+    listed = is_set_up(root) and is_same_folder(root) is not False and not _is_declined(link)
     if tracked is None and which("git") is None:
         # No git on this computer or in the client's PATH: only the list is left.
-        if is_set_up(root):
+        if listed:
             return "own"
         return "repo" if _inside(real, top) and is_set_up(Path(top)) else ""
-    if not is_set_up(root) or tracked is None:
+    if not listed or tracked is None:
         return ""
     if not tracked:
         return "own"
@@ -163,7 +225,12 @@ def _judge_link(link: Path, real: str, root: Path) -> str:
         for name in ("config.toml", "events.jsonl", "summary.md")
     )
     here = os.path.realpath(root)
-    others = (p for p in _listed_projects() if os.path.realpath(p) != here)
+    place = _place_in_repository(here)  # the same for every worktree of a project
+    others = (
+        p for p in _listed_projects()
+        if os.path.realpath(p) != here
+        and not (place and _place_in_repository(os.path.realpath(p)) == place)
+    )
     if is_memory and real not in {os.path.realpath(os.path.join(p, ".projectmem")) for p in others}:
         return "own"
     return ""

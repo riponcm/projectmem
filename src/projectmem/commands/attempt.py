@@ -12,6 +12,7 @@ from projectmem.storage import (
     get_git_commit,
     issue_exists,
     latest_open_issue_within,
+    issue_lock,
     next_issue_id,
     normalize_issue_id,
     read_events,
@@ -80,17 +81,19 @@ def run(
                 "`--auto-issue` to auto-create a parent issue from this attempt's text."
             )
         # Auto-create an implicit parent issue (L-008).
-        new_id = next_issue_id(events)
-        append_event(
-            Event(
-                type="issue",
-                issue_id=new_id,
-                summary=text,
-                git_commit=get_git_commit(root),
-                location=location,
-            ),
-            root,
-        )
+        commit = get_git_commit(root)
+        with issue_lock(root):
+            new_id = next_issue_id(read_events(root))
+            append_event(
+                Event(
+                    type="issue",
+                    issue_id=new_id,
+                    summary=text,
+                    git_commit=commit,
+                    location=location,
+                ),
+                root,
+            )
         write_current_issue(new_id, root)
         issue_id = new_id
 

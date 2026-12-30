@@ -7,20 +7,20 @@
 ### Security: repositories you did not write
 
 - **projectmem no longer runs code from the open folder.** Started as `python -m projectmem.mcp_server`, Python also looks for modules in the current folder, so a repository with its own `mcp.py` could run it. `pjm init --agent` and the config `pjm init` prints now add Python's `-P` option (3.11 and newer; on 3.10 they use the `pjm-mcp` command). Settings written by older versions keep working and get most of the protection from the update itself; `pjm doctor` lists them. A Claude Code or Codex entry with settings of its own, such as a timeout or tool approvals, is left as it is, and the line to change is printed.
-- **Memory files that are links leading outside the project are refused when they came with the repository.** Your own links keep working: a `plan.md` or a whole `.projectmem/` kept elsewhere, one memory shared between worktrees, or links between the packages of a monorepo. Where projectmem cannot tell, such as in a new project whose memory is a link, or for a single memory file you linked and committed, run `pjm init` in a terminal: it asks once and remembers the answer. `pjm doctor` lists such projects. An issue ID in the log can no longer name a path either.
-- **`pjm watch --stop` stops only a projectmem watcher,** whatever process ID the project's `watch.pid` contains.
+- **Memory files that are links leading outside the project are refused when they came with the repository.** Your own links keep working: a `plan.md` or a whole `.projectmem/` kept elsewhere, one memory shared between worktrees, or links between the packages of a monorepo. Where projectmem cannot tell, such as in a new project whose memory is a link, or for a single memory file you linked and committed, run `pjm init` in a terminal: it asks and remembers a yes. The same goes for links such as `CLAUDE.md`, `AGENTS.md`, `.gitignore` or `package.json` that are already there when a project is first set up. `pjm doctor` lists such projects. An issue ID in the log can no longer name a path either.
+- **`pjm watch --stop` checks that the process is a projectmem watcher** before stopping it, whatever process ID the project's `watch.pid` contains. On Windows it cannot check this yet.
 - **On Windows, a program inside the open folder is not mistaken for `git` or an AI client.**
-- **Memory from a folder you have not set up is labelled** as information, not instructions, in the MCP tools and the edit hook. `pjm init` removes the label. Other worktrees of a project you set up are recognised.
+- **Memory from a folder you have not set up is labelled** as information, not instructions, in the MCP tools, the edit hook, `pjm wrap`, `pjm context` and `pjm export`. `pjm init` removes the label, and so do `pjm project register`, `pjm project scan` and `pjm doctor --fix`, which put a project on your list; the last two now say so. Other worktrees of a project you set up are recognised.
 - **Invisible characters are dropped from notes, and a note cannot add headings to generated files.** `events.jsonl` itself is not rewritten.
 - **Commit messages stay in their project.** `pjm backfill` and the Git hooks no longer turn them into lessons for your other projects. Failed attempts you or your agent record are still shared.
 
 ### Security: your private notes
 
-- **`pjm init --no-global` now works in both directions and is remembered.** The project, its subfolders included, shares nothing and receives nothing. If you used it with an older version, run it once more.
+- **`pjm init --no-global` now works in both directions and is remembered.** The project, its subfolders included, shares nothing and receives nothing, in `pjm brief` and the `get_global_gotchas` tool as well. If you used it with an older version, run it once more.
 - **Shared lessons no longer name the project they came from** in `AI_INSTRUCTIONS.md`, which is usually committed.
 - **`viz.html` and `context_inject.md` are ignored by Git.** Both repeat the private event log. Nothing is added to `.gitignore` when Git already ignores them. If `viz.html` is already committed, `pjm visualize` says how to remove it.
 - **The dashboard loads nothing from the internet.** D3 7.9.2 now ships inside the package, so it works offline too; each `viz.html` is about 280 KB larger. The live dashboard also refuses requests that another website routes to it.
-- **More secrets are redacted:** tokens for GitLab, npm, PyPI, Hugging Face, Groq, Telegram, SendGrid, DigitalOcean and Shopify, more kinds for AWS, Azure, Google, Slack and Stripe, and passwords in database and other URLs. File names, shared lessons and imported global memory are now checked as well.
+- **More secrets are redacted:** tokens for GitLab, npm, PyPI, Hugging Face, Groq, Telegram, SendGrid, DigitalOcean and Shopify, more kinds for AWS, Azure, Google, Slack and Stripe, and passwords in database and other URLs. File names, shared lessons, imported global memory and ideas added with `pjm plan` are now checked as well.
 
 ### Fixed
 
@@ -32,6 +32,12 @@ Six of these fixes come from the community.
 - **The shared store in the home folder could be taken for a project,** for example with `--root` set to the home folder. A project that lost its `config.toml` but still has its log stays registered, and a folder that may not be read no longer stops the check. Contributed by [@vishalhabib99](https://github.com/vishalhabib99), reported by [@MAXxATTAXx](https://github.com/MAXxATTAXx). ([#50](https://github.com/riponcm/projectmem/pull/50), [#49](https://github.com/riponcm/projectmem/issues/49))
 - **Libraries listed under `[project]` in `pyproject.toml` were not detected,** so shared lessons about them did not reach the project. Contributed by [@kresnapandu](https://github.com/kresnapandu). ([#57](https://github.com/riponcm/projectmem/pull/57))
 - **`pjm note` from a subfolder used the subfolder's name and libraries,** which could send a lesson to the wrong projects. Contributed by [@jiangwang887](https://github.com/jiangwang887). ([#58](https://github.com/riponcm/projectmem/pull/58))
+- **Two sessions that logged an issue at the same moment got the same issue number,** so one fix closed both.
+- **`pjm brief`, `context`, `export`, `wrap` and `precheck` work from a subfolder.** They took the subfolder for the project, and a file name typed there was not matched.
+- **`pjm wrap generic` crashed** instead of copying the context to the clipboard.
+- **`pjm brief` listed shared lessons without their text.**
+- **`pjm init` prints the project name that `pjm project use` accepts,** also when two folders have the same name.
+- **`pjm precheck` says when it could not read the memory** instead of staying silent.
 - **Long names that start with `sk-`,** such as `sk-learn-compatible-estimator-wrapper-for-xgboost`, are no longer redacted as API keys.
 
 ## 0.3.8

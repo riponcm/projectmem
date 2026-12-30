@@ -8,7 +8,14 @@ from pathlib import Path
 
 import typer
 
-from projectmem.safepath import confirm_link, memory_entries, one_line, problem, refused_link
+from projectmem.safepath import (
+    confirm_link,
+    memory_entries,
+    one_line,
+    problem,
+    refused_beside,
+    refused_link,
+)
 from projectmem.glyphs import ARROW, RULE_DOUBLE, WARN
 from projectmem.storage import (
     initialize,
@@ -129,7 +136,7 @@ def run(
         typer.echo("")
         typer.echo("  Connecting your AI client (once; it serves every project):")
         setup_ok = agent_setup.run(agent_keys)
-        typer.echo(f"\n  This project is registered as '{root_path.name}'.")
+        typer.echo(f"\n  This project is registered as '{_registered_name(root_path)}'.")
         typer.echo(
             "  The projectmem tools appear in the next session; the one that ran "
             "this command does not see them yet."
@@ -145,6 +152,17 @@ def run(
     )
 
 
+def _registered_name(root: Path) -> str:
+    """The name `pjm project use` and `project=` accept, not always the folder's."""
+    try:
+        from projectmem.project_registry import load_registry
+
+        record = load_registry().find(str(root.resolve()))
+    except Exception:
+        record = None
+    return (record.alias or record.id) if record else root.name
+
+
 def _confirm_links(root: Path) -> None:
     """Ask once about links that lead outside the project.
 
@@ -155,9 +173,9 @@ def _confirm_links(root: Path) -> None:
         return
     asked: set[Path] = set()
     while True:  # behind a confirmed folder there may be more
-        beside = ("CLAUDE.md", "AGENTS.md", ".cursorrules", ".gitignore")
-        paths = [*memory_entries(root / ".projectmem"), *(root / name for name in beside)]
-        refused = [r for path in paths if (r := refused_link(path, root)) and r[0] not in asked]
+        paths = memory_entries(root / ".projectmem")
+        refused = [r for path in paths if (r := refused_link(path, root))] + refused_beside(root)
+        refused = [r for r in refused if r[0] not in asked]
         if not refused:
             return
         for link, target in dict.fromkeys(refused):
@@ -823,9 +841,10 @@ def _print_mcp_config(root: Path, single_project: bool = False) -> None:
                 "    it is keeps working, but only for the repo it points at."
             )
             typer.echo("")
-        typer.echo(f"  This project is registered as '{root.name}'. Your AI can")
+        name = _registered_name(root)
+        typer.echo(f"  This project is registered as '{name}'. Your AI can")
         typer.echo("  pass project=\"<name>\" on any call, or you can set a default:")
-        typer.echo(f"    pjm project use {root.name}")
+        typer.echo(f"    pjm project use {name}")
         typer.echo("")
     win = sys.platform.startswith("win")
     tilde = "%USERPROFILE%\\" if win else "~/"

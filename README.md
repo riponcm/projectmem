@@ -552,10 +552,10 @@ pjm project use ossdrop   # the default when a call names no project
 ```
 
 Every write names the project it landed in, so a call that reached the wrong
-repository is visible at once. A call resolves to the `--root` the server was
-pinned to, then the `project` argument, then the active project, then the
-folder it runs in; when none applies, it refuses and lists the registered
-projects instead of guessing.
+repository is visible at once. A server started with `--root`, or from inside a
+project's folder, serves only that project. Any other server uses the `project`
+argument, then the active project, then the only registered one; when none
+applies, it refuses and lists the registered projects instead of guessing.
 
 ### MCP tools
 
