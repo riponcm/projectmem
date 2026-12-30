@@ -26,6 +26,7 @@ from typing import Any
 
 import typer
 
+from projectmem.edit_hook import mention_pattern
 from projectmem.glyphs import RULE
 from projectmem.models import Event, location_to_file, superseded_ids
 from projectmem.staleness import is_memory_path, project_relative, root_posix_of
@@ -466,10 +467,13 @@ def _events_for_file(
     """
     if live_paths is None:
         live_paths = _live_event_paths(events, root)
+    mentioned = mention_pattern(file_path)
     return [
         e for e, paths in live_paths
-        # Direct files list or location field, then a summary mention
-        if file_path in paths or file_path in e.summary
+        # Direct files list or location field, then a summary mention.
+        # `api.py` is not mentioned by "test_api.py", nor `app.js` by "app.json".
+        if file_path in paths
+        or (file_path in e.summary and mentioned.search(e.summary))
     ]
 
 

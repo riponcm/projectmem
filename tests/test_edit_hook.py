@@ -106,6 +106,9 @@ def test_edited_paths_reads_claude_and_codex_shapes(tool_input: object, expected
     ("old-project.json is gone", False),
     ("project.json5 is different", False),
     ("project.jsonl is different", False),
+    ("修复project.json的锁", True),
+    ("see ./project.json", True),
+    ("see ../project.json", False),
 ])
 def test_mention_pattern_respects_path_boundaries(summary: str, mentions: bool) -> None:
     assert bool(edit_hook.mention_pattern("project.json").search(summary)) is mentions

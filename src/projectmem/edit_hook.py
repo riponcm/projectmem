@@ -42,7 +42,13 @@ def clip(text: str) -> str:
 
 
 def mention_pattern(relative: str) -> re.Pattern[str]:
-    return re.compile(r"(?<![\w./\\-])" + re.escape(relative) + r"(?![\w/\\-]|\.\w)")
+    """``relative`` as a whole path, not as part of a longer one.
+
+    ASCII, because Chinese or Japanese text can touch a file name without a space.
+    """
+    return re.compile(
+        r"(?<![\w./\\-])(?:\./)?" + re.escape(relative) + r"(?![\w/\\-]|\.\w)", re.ASCII
+    )
 
 
 class ProjectMemory:

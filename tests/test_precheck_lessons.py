@@ -129,3 +129,23 @@ def test_precheck_files_analyzes_all_paths_in_one_pass(tmp_path, monkeypatch):
     assert calls == [["src/auth.py", "./src/db.py"]]
     assert "src/auth.py: no warnings" in text
     assert "./src/db.py: no warnings" in text
+
+
+def test_a_longer_file_name_in_a_summary_is_not_a_mention(tmp_path):
+    root = _project(tmp_path)
+    events = [
+        Event(type="attempt", outcome="failed", summary="mocked the clock in test_api.py"),
+        Event(type="attempt", outcome="failed", summary="moved the keys to app.json"),
+    ]
+
+    assert _lesson_lines(_analyze_files(["api.py", "app.js"], events, root=root)) == []
+
+
+def test_a_file_named_in_a_summary_is_a_mention(tmp_path):
+    root = _project(tmp_path)
+    summaries = ["locked src/auth.py twice", "in `src/auth.py`: retried", "修复src/auth.py的锁", "broke ./src/auth.py."]
+    events = [Event(type="attempt", outcome="failed", summary=s) for s in summaries]
+
+    for summary, event in zip(summaries, events):
+        lines = _lesson_lines(_analyze_files(["src/auth.py"], [event], root=root))
+        assert any(summary in line for line in lines), summary
