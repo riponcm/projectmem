@@ -26,6 +26,7 @@ from projectmem.commands.init import (
     _populate_project_map_from_stack,
     _print_mcp_config,
 )
+from projectmem.global_memory import detect_stack
 from projectmem.storage import initialize
 
 
@@ -78,6 +79,53 @@ def test_stack_detect_pyproject_populates_map(tmp_path: Path) -> None:
     assert "`demo`" in map_text  # entry point
     # Placeholder marker should be gone.
     assert "Status: not created yet" not in map_text
+
+
+def test_detect_stack_reads_pep621_dependencies(tmp_path: Path) -> None:
+    (tmp_path / "pyproject.toml").write_text(
+        "[project]\n"
+        'name = "demo"\n'
+        'keywords = ["not-a-library"]\n'
+        "dependencies = [\n"
+        '    "stripe>=7",  # payments, "not-this"\n'
+        '    "uvicorn[standard]>=0.30",\n'
+        "    'Boto3 ; python_version >= \"3.10\"',\n"
+        '    "ruamel.yaml",\n'
+        '    "colorama; sys_platform == \\"win32\\"",\n'
+        "]\n"
+        "\n"
+        "[project.optional-dependencies]\n"
+        'lint = ["ruff>=0.4"]\n'
+        "docs = [\n"
+        '    "mkdocs",\n'
+        "]\n"
+        'all = ["demo[lint,docs]"]\n'
+        "\n"
+        "[tool.other]\n"
+        'dependencies = ["not-this-either"]\n',
+        encoding="utf-8",
+    )
+
+    assert detect_stack(tmp_path)["libraries"] == [
+        "boto3",
+        "colorama",
+        "mkdocs",
+        "ruamel.yaml",
+        "ruff",
+        "stripe",
+        "uvicorn",
+    ]
+
+
+def test_detect_stack_reads_poetry_dependencies(tmp_path: Path) -> None:
+    (tmp_path / "pyproject.toml").write_text(
+        "[tool.poetry.dependencies]\n"
+        'python = "^3.10"\n'
+        'stripe = "^7"\n',
+        encoding="utf-8",
+    )
+
+    assert "stripe" in detect_stack(tmp_path)["libraries"]
 
 
 def test_stack_detect_package_json_populates_map(tmp_path: Path) -> None:

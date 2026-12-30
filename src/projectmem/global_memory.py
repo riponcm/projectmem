@@ -170,6 +170,41 @@ def detect_stack(root: Path) -> dict[str, Any]:
     return result
 
 
+# A TOML array of strings. Comments and brackets inside strings ("uvicorn[standard]")
+# do not end it.
+_TOML_STRING_ARRAY = r"""\[((?:[\s,]|#[^\n]*|"(?:[^"\\\n]|\\.)*"|'[^'\n]*')*)\]"""
+
+
+def _pep621_requirements(content: str) -> list[str]:
+    """Library names from `[project]` dependencies and optional-dependencies."""
+
+    def table(name: str) -> str:
+        m = re.search(
+            rf"^\[{re.escape(name)}\][ \t]*(?:#[^\n]*)?$(.*?)(?=^\[|\Z)",
+            content,
+            re.MULTILINE | re.DOTALL,
+        )
+        return m.group(1) if m else ""
+
+    project = table("project")
+    arrays = re.findall(rf"^dependencies\s*=\s*{_TOML_STRING_ARRAY}", project, re.MULTILINE)
+    arrays += re.findall(
+        rf"^[\w\"'.-]+\s*=\s*{_TOML_STRING_ARRAY}",
+        table("project.optional-dependencies"),
+        re.MULTILINE,
+    )
+    own_name = re.search(r"""^name\s*=\s*["']([^"']+)["']""", project, re.MULTILINE)
+
+    names: list[str] = []
+    for array in arrays:
+        for item in re.finditer(r"""#[^\n]*|"((?:[^"\\\n]|\\.)*)"|'([^'\n]*)'""", array):
+            m = re.match(r"\s*([A-Za-z0-9][A-Za-z0-9._-]*)", item.group(1) or item.group(2) or "")
+            if m:
+                names.append(m.group(1).lower())
+    # `all = ["demo[web,db]"]` refers to the project's own extras.
+    return [n for n in names if not own_name or n != own_name.group(1).lower()]
+
+
 def _parse_pyproject(path: Path) -> dict[str, Any]:
     """Extract dependencies from pyproject.toml."""
     tags: set[str] = set()
@@ -177,6 +212,8 @@ def _parse_pyproject(path: Path) -> dict[str, Any]:
 
     try:
         content = path.read_text(encoding="utf-8-sig")
+
+        libraries.update(_pep621_requirements(content.replace("\r\n", "\n")))
 
         # Extract dependencies (simple regex — no toml parser needed)
         dep_pattern = re.compile(
@@ -189,7 +226,7 @@ def _parse_pyproject(path: Path) -> dict[str, Any]:
         in_deps = False
         for line in content.split("\n"):
             if re.match(r"\[.*dependencies.*\]", line, re.IGNORECASE):
-                in_deps = True
+                in_deps = not line.startswith("[project.")  # handled above
                 continue
             if in_deps and line.startswith("["):
                 in_deps = False
