@@ -1,20 +1,24 @@
 name: Labels
 
 # pull_request_target can label pull requests from forks. It is safe here because
-# nothing from the pull request is checked out or run: only file names are read.
+# nothing from a pull request or issue is checked out or run: file names and text
+# are only read, and the text never becomes part of a command.
 on:
+  issues:
+    types: [opened]
   pull_request_target:
     types: [opened, reopened, synchronize]
   workflow_dispatch:
     inputs:
-      pr:
-        description: Pull request number
+      number:
+        description: Issue or pull request number
         required: true
 
 permissions: {}
 
 jobs:
-  label:
+  files:
+    if: github.event_name != 'issues'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -22,4 +26,64 @@ jobs:
     steps:
       - uses: actions/labeler@bf12e9b00b37c5c0ca2b87b79b2daf7891dbda13 # v7.0.0
         with:
-          pr-number: ${{ inputs.pr }}
+          pr-number: ${{ inputs.number }}
+
+  words:
+    needs: files
+    # Only once, when it is new: a label somebody removed later stays removed.
+    if: ${{ !cancelled() && github.event.action != 'synchronize' && github.event.action != 'reopened' }}
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+      pull-requests: write
+    steps:
+      - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const number = context.issue.number || Number(context.payload.inputs.number);
+            const at = { owner: context.repo.owner, repo: context.repo.repo, issue_number: number };
+            const { data: item } = await github.rest.issues.get(at);
+            const title = item.title;
+            const all = title + "\n" + (item.body || "");
+            const has = new Set(item.labels.map((label) => label.name));
+            const found = new Set();
+
+            // "fix: ...", "feat(cli): ...", "perf!: ..."
+            const prefix = (title.match(/^\s*(\w+)(\([^)]*\))?!?:/) || [])[1] || "";
+            const kinds = { fix: "bug", bug: "bug", feat: "enhancement", perf: "performance", docs: "documentation" };
+            if (Object.hasOwn(kinds, prefix.toLowerCase())) found.add(kinds[prefix.toLowerCase()]);
+
+            // Pull requests get the part they are about from their files.
+            if (!item.pull_request) {
+              const words = {
+                "security": /\b(vulnerabilit(y|ies)|path traversal|CVE-\d+|CVSS)\b/i,
+                "windows": /### Operating system\s+Windows\b/,
+                "mcp-server": /\b(get_(instructions|summary|project_map|plan|issue|score|context|global_gotchas)|precheck_files?|start_session|search_events|log_issue|record_(attempt|fix)|add_(decision|note)|list_projects|current_project)\b|\bMCP (server|tools?|clients?)\b/,
+                "cli": /\bpjm [a-z]/,
+                "edit-hook": /\bedit[ -]hook\b/i,
+                "summary": /\bsummary\.md\b/i,
+                "dashboard": /\b(dashboard|story map|viz\.html|pjm visualize)\b/i,
+              };
+              for (const [label, pattern] of Object.entries(words)) {
+                // The part has to be in the title, or be what the text is mostly about.
+                const text = ["windows", "security"].includes(label) ? all : title;
+                if (pattern.test(text)) found.add(label);
+              }
+              if (/\bon Windows\b/.test(title)) found.add("windows");
+              const known = ["bug", "enhancement", "documentation", "question", "security"];
+              if (!known.some((kind) => has.has(kind) || found.has(kind))) {
+                if (/\b(crash(es|ed)?|\w*Error|fails?|broken|blocks|cannot|can't|doesn't|misses)\b/.test(title)) found.add("bug");
+                else if (/^\s*(add|support|allow)\b/i.test(title)) found.add("enhancement");
+              }
+              const parts = ["mcp-server", "cli", "edit-hook", "summary", "dashboard"];
+              if (!parts.some((part) => found.has(part))) {
+                const count = (part) => (all.match(new RegExp(words[part], words[part].flags + "g")) || []).length;
+                const best = parts.map((part) => [count(part), part]).sort((a, b) => b[0] - a[0])[0];
+                if (best[0]) found.add(best[1]);
+              }
+            }
+
+            const missing = [...found].filter((label) => !has.has(label));
+            if (!missing.length && !has.size) missing.push("needs-label");
+            core.info("#" + number + " adds: " + (missing.join(", ") || "nothing"));
+            if (missing.length) await github.rest.issues.addLabels({ ...at, labels: missing });

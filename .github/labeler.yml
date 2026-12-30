@@ -5,7 +5,7 @@ mcp-server:
 cli:
   - changed-files:
       - any-glob-to-any-file:
-          - "src/projectmem/{cli,project_registry}.py"
+          - "src/projectmem/{cli,project_registry,search}.py"
           - "src/projectmem/commands/!(visualize|dashboard|agent_hooks).py"
 edit-hook:
   - changed-files:
