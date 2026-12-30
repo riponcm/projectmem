@@ -14,7 +14,6 @@ Usage:
 from __future__ import annotations
 
 import json
-import subprocess
 from collections import defaultdict
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
@@ -24,6 +23,7 @@ import typer
 
 from projectmem.models import Event, location_to_file, superseded_ids
 from projectmem.storage import (
+    git_file_list,
     read_events,
     require_mem_dir,
     summary_path,
@@ -423,24 +423,9 @@ def _build_arch_context(
 
 def _get_git_status_files(root: Path) -> list[str]:
     """Get files from git status (currently modified/staged)."""
-    try:
-        result = subprocess.run(
-            ["git", "status", "--porcelain", "--no-renames"],
-            cwd=root,
-            check=True,
-            capture_output=True,
-            text=True,
-            timeout=5,
-            stdin=subprocess.DEVNULL,
-        )
-        files = []
-        for line in result.stdout.strip().split("\n"):
-            if line.strip():
-                # porcelain format: XY filename
-                files.append(line[3:].strip())
-        return files
-    except (OSError, subprocess.CalledProcessError, subprocess.TimeoutExpired):
-        return []
+    # porcelain format: XY filename
+    entries = git_file_list(["status", "--porcelain", "--no-renames", "-z"], root)
+    return [entry[3:] for entry in entries]
 
 
 def _age_label(timestamp: str) -> str:

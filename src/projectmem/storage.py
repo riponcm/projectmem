@@ -848,6 +848,29 @@ def latest_open_issue_within(
     return None
 
 
+def git_file_list(args: list[str], root: Path) -> list[str]:
+    """The NUL-separated entries of a git command run with ``-z``.
+
+    Without ``-z`` git C-quotes a non-ASCII path, and
+    ``"src/caf\\303\\251.py"`` matches no recorded file. The output is decoded
+    here because `text=True` uses the locale's encoding, which is not UTF-8 on
+    most Windows setups.
+    """
+    try:
+        result = subprocess.run(
+            ["git", *args],
+            cwd=root,
+            check=True,
+            capture_output=True,
+            timeout=5,
+            stdin=subprocess.DEVNULL,
+        )
+    except (OSError, subprocess.CalledProcessError, subprocess.TimeoutExpired):
+        return []
+    entries = result.stdout.decode("utf-8", errors="replace").split("\0")
+    return [entry for entry in entries if entry.strip()]
+
+
 def get_git_commit(root: Path | None = None) -> str | None:
     try:
         result = subprocess.run(

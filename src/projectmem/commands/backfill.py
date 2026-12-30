@@ -6,7 +6,7 @@ from pathlib import Path
 import typer
 
 from projectmem.models import Event, normalize_timestamp
-from projectmem.storage import append_event, read_events
+from projectmem.storage import append_event, git_file_list, read_events
 from projectmem.summary import regenerate_summary
 
 FIELD_SEP = "\x1f"  # what git prints for %x1f in the log format below
@@ -98,14 +98,4 @@ def run(limit: int = 20, root: Path | None = None) -> None:
 
 
 def get_commit_files(commit_hash: str, root: Path) -> list[str]:
-    try:
-        result = subprocess.run(
-            ["git", "show", "--name-only", "--pretty=format:", commit_hash],
-            cwd=root,
-            check=True,
-            capture_output=True,
-            text=True,
-        )
-        return [f.strip() for f in result.stdout.splitlines() if f.strip()]
-    except (OSError, subprocess.CalledProcessError):
-        return []
+    return git_file_list(["show", "--name-only", "--pretty=format:", "-z", commit_hash], root)
