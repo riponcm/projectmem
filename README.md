@@ -690,8 +690,9 @@ are in it:
 [Julio Guevara](https://github.com/MAXxATTAXx),
 [leo-chen-ai](https://github.com/leo-chen-ai),
 [Malek Mesbah](https://github.com/loka0001),
-[Kresna Pandu Pratama](https://github.com/kresnapandu) and
-[Liu Yanju](https://github.com/jiangwang887).
+[Kresna Pandu Pratama](https://github.com/kresnapandu),
+[Liu Yanju](https://github.com/jiangwang887) and
+[TianYu](https://github.com/TianYu-0829).
 
 - **[Join the Discord](https://discord.com/invite/sPc55HFsJ5)**: ask questions, share how you use projectmem,
   and hear about releases first.
