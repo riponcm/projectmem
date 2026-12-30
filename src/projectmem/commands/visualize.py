@@ -10,7 +10,13 @@ import typer
 
 from projectmem import __version__
 from projectmem.models import Event, normalize_timestamp
-from projectmem.storage import read_events, require_mem_dir, project_map_path
+from projectmem.safepath import run_git
+from projectmem.storage import (
+    ensure_gitignore_entry,
+    project_map_path,
+    read_events,
+    require_mem_dir,
+)
 from projectmem.commands.stats import calculate_savings
 from projectmem.commands.score import calculate_score
 
@@ -18,6 +24,21 @@ from projectmem.commands.score import calculate_score
 DENSE_FILE_EVENT_THRESHOLD = 10
 FAILURE_IMPORTANCE_WEIGHT = 3
 ROOT_DIRECTORY_BUCKET = "./"
+
+# The chart library: inlined when the package carries a copy, else loaded online.
+D3_ASSET = Path(__file__).resolve().parents[1] / "assets" / "d3.v7.min.js"
+D3_ONLINE_TAG = '<script src="https://d3js.org/d3.v7.min.js"></script>'
+
+
+def d3_script_tag() -> str:
+    try:
+        source = D3_ASSET.read_text(encoding="utf-8-sig")
+    except FileNotFoundError:
+        return D3_ONLINE_TAG
+    # Either sequence could keep the browser from ending the tag where we do.
+    # \x3C is the same "<" to JavaScript strings and regular expressions.
+    source = re.sub(r"<(?=/script|!--)", r"\\x3C", source, flags=re.IGNORECASE)
+    return f"<script>\n{source}\n</script>"
 
 
 def json_for_script(value: Any) -> str:
@@ -102,9 +123,11 @@ def run(
     #    itself with whatever repo it's run in. Falls back to "project".
     project_name = mem_dir.parent.name or "project"
 
-    # 6. Generate the HTML
-    html_content = (
-        VIZ_TEMPLATE
+    # 6. Generate the HTML. The library goes in last, between the two halves,
+    #    so neither it nor the project's text is scanned for the other's marker.
+    before_d3, after_d3 = VIZ_TEMPLATE.split("{{D3_SCRIPT}}")
+    html_content = before_d3 + d3_script_tag() + (
+        after_d3
         .replace("{{GRAPH_DATA}}", json_for_script(graph_data))
         .replace("{{PROJECT_MAP}}", json_for_script(project_map_text))
         .replace("{{PROJECT_MAP_GRAPH}}", json_for_script(project_map_graph))
@@ -117,11 +140,20 @@ def run(
     # 7. Save and (optionally) open
     viz_path = Path(output) if output else (mem_dir / "viz.html")
     viz_path.parent.mkdir(parents=True, exist_ok=True)
+    in_project = viz_path.resolve() == (mem_dir / "viz.html").resolve()
+    if in_project:
+        ensure_gitignore_entry(project_root, only="viz.html")
     viz_path.write_text(html_content, encoding="utf-8")
 
     typer.echo(f"Visualization generated at {viz_path}")
+    if in_project and run_git(project_root, "ls-files", "--", ".projectmem/viz.html"):
+        typer.echo(
+            "projectmem: git already tracks viz.html, so .gitignore cannot hide it. "
+            "Run `git rm --cached .projectmem/viz.html`."
+        )
     if open_browser:
         webbrowser.open(viz_path.as_uri())
+
 
 def _location_path_for_graph(
     location: str | None,
@@ -419,8 +451,7 @@ VIZ_TEMPLATE = """<!DOCTYPE html>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>projectmem Dashboard</title>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
-    <script src="https://d3js.org/d3.v7.min.js"></script>
+    {{D3_SCRIPT}}
     <style>
         :root {
             /* projectmem light "product" theme — matches the poster/brand */
@@ -447,7 +478,7 @@ VIZ_TEMPLATE = """<!DOCTYPE html>
             background-color: var(--bg);
             background-image: var(--bg-glow);
             color: var(--text);
-            font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+            font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
             height: 100vh;
             overflow: hidden;
             -webkit-font-smoothing: antialiased;
@@ -640,7 +671,7 @@ VIZ_TEMPLATE = """<!DOCTYPE html>
         .sm-head .d { font-size:11.5px; color:var(--text-muted); }
         .sm-head .r { margin-left:auto; display:flex; align-items:center; gap:6px; }
         .sm-chip { border:1px solid var(--border); background:var(--surface); color:var(--text-dim);
-                   border-radius:7px; padding:4px 10px; font:600 11px 'JetBrains Mono',monospace; cursor:pointer; }
+                   border-radius:7px; padding:4px 10px; font:600 11px 'JetBrains Mono', ui-monospace, Menlo, Consolas, monospace; cursor:pointer; }
         .sm-chip.on { background:var(--primary-glow); color:var(--primary); border-color:transparent; }
         .sm-chip[disabled] { opacity:.35; cursor:default; }
         /* treemap */
@@ -650,7 +681,7 @@ VIZ_TEMPLATE = """<!DOCTYPE html>
                    overflow:hidden; padding:7px 9px; transition:filter .13s, box-shadow .13s; }
         .tm-tile:hover { filter:brightness(1.06); z-index:5; box-shadow:0 6px 20px rgba(11,42,74,.22); }
         .tm-fn { font-size:11.5px; font-weight:600; line-height:1.25; word-break:break-all; }
-        .tm-mt { font:600 10px 'JetBrains Mono',monospace; opacity:.82; margin-top:3px; }
+        .tm-mt { font:600 10px 'JetBrains Mono', ui-monospace, Menlo, Consolas, monospace; opacity:.82; margin-top:3px; }
         .sm-legend { display:flex; gap:15px; align-items:center; margin-top:11px; font-size:11px;
                      color:var(--text-dim); flex-wrap:wrap; }
         .sm-sw { width:20px; height:11px; border-radius:3px; display:inline-block; vertical-align:middle; margin-right:5px; }
@@ -659,7 +690,7 @@ VIZ_TEMPLATE = """<!DOCTYPE html>
         .sl-row { display:grid; grid-template-columns:220px 1fr 104px; align-items:center; gap:10px;
                   padding:3px 6px; border-radius:8px; cursor:pointer; }
         .sl-row:hover { background:var(--surface2); }
-        .sl-fp { font:11.5px 'JetBrains Mono',monospace; color:#33455E; text-align:right; direction:rtl;
+        .sl-fp { font:11.5px 'JetBrains Mono', ui-monospace, Menlo, Consolas, monospace; color:#33455E; text-align:right; direction:rtl;
                  white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
         .sl-track { position:relative; height:26px; border-bottom:1px dashed var(--border); }
         .sl-pt { position:absolute; top:7px; width:12px; height:12px; border-radius:50%; border:2px solid var(--surface);
@@ -668,7 +699,7 @@ VIZ_TEMPLATE = """<!DOCTYPE html>
         .sl-rt { font-size:11px; color:var(--text-dim); font-weight:600; }
         .sl-rt b { color:var(--error); }
         .sl-axis { display:flex; justify-content:space-between; margin:6px 0 0 230px;
-                   font:10.5px 'JetBrains Mono',monospace; color:var(--text-muted); }
+                   font:10.5px 'JetBrains Mono', ui-monospace, Menlo, Consolas, monospace; color:var(--text-muted); }
         /* file dossier banner (reuses the case-modal shell) */
         .cm-warn { margin:14px 20px 0; background:#FFF6E9; border:1px solid rgba(232,163,59,.4);
                    border-radius:10px; padding:11px 13px; font-size:12.5px; line-height:1.5; }
@@ -858,7 +889,7 @@ VIZ_TEMPLATE = """<!DOCTYPE html>
         .tsp-k { font-size:10.5px; font-weight:800; letter-spacing:.4px; color:var(--ac); }
         .tsp-k .tsp-t { float:right; color:var(--text-muted); font-weight:600; }
         .tsp-s { font-size:12.5px; line-height:1.45; margin-top:3px; color:var(--text); }
-        .tsp-m { font-size:10.5px; color:var(--text-muted); margin-top:4px; font-family:'JetBrains Mono', ui-monospace, monospace; }
+        .tsp-m { font-size:10.5px; color:var(--text-muted); margin-top:4px; font-family:'JetBrains Mono', ui-monospace, Menlo, Consolas, monospace; }
         .tsp-m .tsp-iss { color:var(--primary); font-weight:700; margin-right:8px; }
         #tl-spine.tsp-hl .tsp-card { opacity:.22; }
         #tl-spine.tsp-hl .tsp-card.tsp-on { opacity:1; box-shadow:0 3px 14px rgba(31,111,235,.20); }
@@ -869,14 +900,14 @@ VIZ_TEMPLATE = """<!DOCTYPE html>
         }
         .map-view-btn {
             padding:5px 14px; font-size:11px; font-weight:600;
-            font-family:'JetBrains Mono', monospace;
+            font-family:'JetBrains Mono', ui-monospace, Menlo, Consolas, monospace;
             background:transparent; color:var(--text-dim); border:none; cursor:pointer;
             border-radius:6px; transition:all 0.15s;
         }
         .map-view-btn:hover { color:var(--text); }
         .map-view-btn.active { background:var(--primary-glow); color:var(--primary); }
         .tree-link { fill:none; stroke:var(--border-light); stroke-width:1.2; stroke-opacity:0.5; }
-        .tree-node-label { font-size:11px; font-family:'JetBrains Mono', monospace; fill:var(--text); }
+        .tree-node-label { font-size:11px; font-family:'JetBrains Mono', ui-monospace, Menlo, Consolas, monospace; fill:var(--text); }
         .tree-node-circle { stroke:var(--surface); stroke-width:2; cursor:pointer; transition:r 0.15s; }
         .tree-node-circle:hover { stroke:var(--text); }
         .map-text-pane h1 { font-size:20px; font-weight:700; margin-bottom:4px; color:var(--primary); }
@@ -3847,7 +3878,7 @@ VIZ_TEMPLATE = """<!DOCTYPE html>
                         const dim = dimOn && sel.id !== n.id && (adj[sel.id] || []).indexOf(n.id) < 0 && n.id !== ROOT.id;
                         glowDot(n.x, n.y, base * pulse, col, dim ? 0.08 : 1);
                         if (!dim && (n.type === 'file' || n.type === 'root')) {
-                            ctx.fillStyle = 'rgba(205,217,236,0.85)'; ctx.font = '11px Inter, sans-serif';
+                            ctx.fillStyle = 'rgba(205,217,236,0.85)'; ctx.font = '11px Inter, system-ui, -apple-system, sans-serif';
                             ctx.textAlign = 'center'; ctx.fillText(n.label || '', n.x, n.y + base + 14);
                         }
                     });
@@ -3897,7 +3928,7 @@ VIZ_TEMPLATE = """<!DOCTYPE html>
                         const fdim = dimOn && sel.id !== f.id && (adj[sel.id] || []).indexOf(f.id) < 0;
                         glowDot(fx, fy, 5 + Math.sqrt(f.event_count || 1), nodeColor(f), fdim ? 0.08 : 1);
                         if (!fdim) {
-                            ctx.fillStyle = 'rgba(205,217,236,0.85)'; ctx.font = '11px Inter, sans-serif';
+                            ctx.fillStyle = 'rgba(205,217,236,0.85)'; ctx.font = '11px Inter, system-ui, -apple-system, sans-serif';
                             ctx.textAlign = 'center'; ctx.fillText(f.label || '', fx, fy - r2 - 8);
                         }
                         pos.push({ n: f, x: fx, y: fy });
@@ -3910,7 +3941,7 @@ VIZ_TEMPLATE = """<!DOCTYPE html>
                         pos.push({ n: ev, x: mx, y: my });
                     });
                     glowDot(cx, cy, 9, PC.root, 1);
-                    ctx.fillStyle = '#e6edf7'; ctx.font = 'bold 13px Inter, sans-serif'; ctx.textAlign = 'center';
+                    ctx.fillStyle = '#e6edf7'; ctx.font = 'bold 13px Inter, system-ui, -apple-system, sans-serif'; ctx.textAlign = 'center';
                     ctx.fillText(projectName || 'project', cx, cy - 18);
                     if (sel) { const p = findPos(pos, sel); if (p) haloAt(p.x, p.y, nodeColor(sel)); }
                 },
@@ -3972,12 +4003,12 @@ VIZ_TEMPLATE = """<!DOCTYPE html>
                         const dim = dimOn && sel.id !== rp.n.id && (adj[sel.id] || []).indexOf(rp.n.id) < 0;
                         glowDot(p.x, p.y, base * (sel && sel.id === rp.n.id ? 1.6 : blink), nodeColor(rp.n), dim ? 0.07 : 1);
                         if (!dim && rp.n.type === 'file') {
-                            ctx.fillStyle = 'rgba(205,217,236,0.8)'; ctx.font = '10px Inter, sans-serif';
+                            ctx.fillStyle = 'rgba(205,217,236,0.8)'; ctx.font = '10px Inter, system-ui, -apple-system, sans-serif';
                             ctx.textAlign = 'center'; ctx.fillText(rp.n.label || '', p.x, p.y - base - 8);
                         }
                     });
                     glowDot(cx, cy, 7, PC.root, 1);
-                    ctx.fillStyle = '#e6edf7'; ctx.font = 'bold 12px Inter, sans-serif'; ctx.textAlign = 'center';
+                    ctx.fillStyle = '#e6edf7'; ctx.font = 'bold 12px Inter, system-ui, -apple-system, sans-serif'; ctx.textAlign = 'center';
                     ctx.fillText(projectName || 'project', cx, cy - 16);
                     if (sel && P[sel.id]) {
                         haloAt(P[sel.id].x, P[sel.id].y, nodeColor(sel));
@@ -4030,7 +4061,7 @@ VIZ_TEMPLATE = """<!DOCTYPE html>
         }
         function caption(txt) {
             if (!txt) return;
-            ctx.font = '12px Inter, sans-serif'; ctx.textAlign = 'center';
+            ctx.font = '12px Inter, system-ui, -apple-system, sans-serif'; ctx.textAlign = 'center';
             const s = txt.length > 90 ? txt.slice(0, 90) + '...' : txt;
             ctx.fillStyle = 'rgba(159,176,200,0.9)';
             ctx.fillText(s, W / 2, 26);
@@ -4042,7 +4073,7 @@ VIZ_TEMPLATE = """<!DOCTYPE html>
         function watermark() {
             if (!wmOn) return;
             const txt = 'made with projectmem';
-            ctx.font = 'bold 16px Inter, sans-serif';
+            ctx.font = 'bold 16px Inter, system-ui, -apple-system, sans-serif';
             const tw = ctx.measureText(txt).width;
             const bh = 36, bx = 14, by = 12, bw = tw + 52;   // top-left: always in view
             ctx.fillStyle = 'rgba(18,32,58,0.90)';           // navy pill, lifted off the bg

@@ -18,6 +18,7 @@ from pathlib import Path
 import pytest
 
 from conftest import set_fake_home
+from projectmem.commands.agent_setup import server_entry
 from projectmem.commands import init as init_module
 from projectmem.commands.init import (
     _detect_main_folders,
@@ -260,7 +261,7 @@ def test_print_mcp_config_contains_expected_pieces(
     out = capsys.readouterr().out
     assert '"mcpServers"' in out
     assert '"projectmem"' in out
-    assert '"-m", "projectmem.mcp_server"' in out
+    assert json.dumps(server_entry()["args"])[1:-1] in out
     assert '"--root"' not in out  # not in the JSON block
     assert "pjm project use myproj" in out
     # All 4 client paths should be mentioned.
@@ -293,7 +294,8 @@ def test_print_mcp_config_uses_absolute_python(
     out = capsys.readouterr().out
     # Absolute path (sys.executable), not bare "python" — and JSON-escaped,
     # which is what makes this pass on Windows too.
-    escaped = json.dumps(sys.executable)[1:-1]
+    escaped = json.dumps(server_entry()["command"])[1:-1]
+    assert Path(server_entry()["command"]).is_absolute()
     assert f'"command": "{escaped}"' in out
 
 
@@ -351,7 +353,7 @@ def test_init_prints_the_codex_toml_form(
     out = capsys.readouterr().out
 
     assert "[mcp_servers.projectmem]" in out
-    assert 'args = ["-m", "projectmem.mcp_server"]' in out
+    assert f'args = {json.dumps(server_entry()["args"])}' in out
 
 
 def test_linux_client_paths_are_scanned_and_xdg_is_honoured(

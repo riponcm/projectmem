@@ -9,6 +9,8 @@ import sys
 import time
 from pathlib import Path
 
+from projectmem.safepath import NOT_SET_UP_SHORT, is_own_memory, problem, visible_text
+
 LOG_ENV = "PJM_EDIT_HOOK_LOG"
 EVENTS_PATH = Path(".projectmem") / "events.jsonl"
 WORKTREE_SEGMENT = re.compile(r"/\.claude/worktrees/[^/]+/")
@@ -37,7 +39,7 @@ def safe_id(event: Event) -> str:
 
 
 def clip(text: str) -> str:
-    flat = " ".join(text.split())
+    flat = " ".join(visible_text(text).split())
     return flat if len(flat) <= TEXT_CHARS else flat[: TEXT_CHARS - 3].rstrip() + "..."
 
 
@@ -55,7 +57,9 @@ class ProjectMemory:
     def __init__(self, root: Path) -> None:
         self.root = root
         self.lexical_prefix = root.as_posix() + "/"
-        events = self.read_events(root / EVENTS_PATH)
+        # A linked log is skipped silently: a hook must never block an edit.
+        unsafe = problem(root / EVENTS_PATH, root)
+        events = [] if unsafe else self.read_events(root / EVENTS_PATH)
         closed = {text_of(e, "issue_id") for e in events if e.get("type") == "fix"}
         retired = {text_of(e, "supersedes") for e in events if e.get("supersedes")}
         issue_files = {
@@ -294,12 +298,15 @@ def lessons_for(payload: dict[str, object]) -> str:
     reports: list[str] = []
     for root, relatives in files_by_project(edited_paths(payload.get("tool_input")), cwd).items():
         memory = ProjectMemory(root)
-        reports.extend(
+        new = [
             report
             for relative in relatives
             if (report := memory.report(relative))
             and report_is_new(session_id, agent_id, f"{root.as_posix()}/{relative}", report)
-        )
+        ]
+        if new and not is_own_memory(root):
+            new.insert(0, NOT_SET_UP_SHORT)
+        reports.extend(new)
     return "\n\n".join(reports)
 
 

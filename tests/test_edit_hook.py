@@ -12,6 +12,7 @@ from pathlib import Path
 import pytest
 
 from projectmem import edit_hook
+from projectmem.project_registry import register
 
 ISSUE = {"type": "issue", "issue_id": "0001", "summary": "token refresh race", "location": "src/a.py:12"}
 FAILED = {
@@ -58,6 +59,7 @@ def project(tmp_path: Path) -> Path:
     (root / "src" / "a.py").write_text("x = 1\n")
     (root / "src" / "b.py").write_text("y = 1\n")
     write_events(root, ISSUE, FAILED, DECISION)
+    register(root)
     return root
 
 

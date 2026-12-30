@@ -27,9 +27,10 @@ from pathlib import Path
 import typer
 
 from projectmem.commands import agent_hooks
+from projectmem.safepath import module_args, which
 
 SERVER_NAME = "projectmem"
-SERVER_ARGS = ["-m", "projectmem.mcp_server"]
+SERVER_MODULE = "projectmem.mcp_server"
 CLI_TIMEOUT_SECONDS = 60
 
 CLIENTS: dict[str, dict] = {
@@ -69,7 +70,13 @@ def server_entry() -> dict:
     Clients start servers without the user's shell PATH, so a bare `pjm-mcp`
     would not be found under pipx, `uv tool` or conda.
     """
-    return {"command": sys.executable, "args": list(SERVER_ARGS)}
+    args = module_args(SERVER_MODULE)
+    if "-P" not in args:  # Python 3.10: the script leaves the current folder out too
+        folder, suffix = ("Scripts", ".exe") if os.name == "nt" else ("bin", "")
+        script = Path(sys.prefix) / folder / f"pjm-mcp{suffix}"
+        if script.is_file():
+            return {"command": str(script), "args": []}
+    return {"command": sys.executable, "args": args}
 
 
 def ephemeral_install() -> bool:
@@ -99,7 +106,7 @@ def is_projectmem_server(entry: object) -> bool:
     command = Path(str(entry.get("command", "")).replace("\\", "/")).name
     args = entry.get("args") or []
     return command in ("pjm-mcp", "pjm-mcp.exe") or (
-        isinstance(args, list) and "projectmem.mcp_server" in args
+        isinstance(args, list) and SERVER_MODULE in args
     )
 
 
@@ -125,6 +132,18 @@ def existing_state(servers: dict, want: dict) -> tuple[str, str]:
         if is_projectmem_server(entry):
             return "other", str(name)
     return "add", SERVER_NAME
+
+
+def _has_own_settings(state: str, settings: list[str], want: dict, where: str) -> Outcome | None:
+    """`mcp add` replaces the whole entry, so what the user added would be lost."""
+    if state != "update" or not settings:
+        return None
+    return Outcome(lines=[
+        f"MCP server '{SERVER_NAME}' in {where} has settings of its own "
+        f"({', '.join(settings)}); left it as it is.",
+        f"  To update it by hand, set its command to {want['command']}",
+        f"  and its args to {json.dumps(want['args'])}",
+    ])
 
 
 def _left_alone(state: str, name: str, where: str) -> Outcome | None:
@@ -269,7 +288,7 @@ def find_claude() -> str | None:
     Desktop-app users often have no `claude` on PATH, not even in the app's
     own Code tab. The bundled binary is the same official CLI.
     """
-    found = shutil.which("claude")
+    found = which("claude")
     if found or sys.platform != "darwin":
         return found
     base = Path.home() / "Library" / "Application Support" / "Claude" / "claude-code"
@@ -284,10 +303,15 @@ def find_claude() -> str | None:
 
 def setup_claude_code() -> Outcome:
     want = server_entry()
-    state, name = existing_state(claude_user_servers(), want)
+    servers = claude_user_servers()
+    state, name = existing_state(servers, want)
     if state == "unchanged":
         return Outcome(lines=["MCP server already set up in Claude Code (user scope)"])
-    left = _left_alone(state, name, "Claude Code")
+    entry = servers.get(SERVER_NAME) or {}
+    own = sorted(k for k, v in entry.items() if v and k not in ("type", "command", "args"))
+    left = _left_alone(state, name, "Claude Code") or _has_own_settings(
+        state, own, want, "Claude Code"
+    )
     if left:
         return left
     add = ["claude", "mcp", "add", "--scope", "user", SERVER_NAME, "--",
@@ -339,6 +363,37 @@ def codex_servers(codex: str) -> dict:
 _CODEX_TABLE = re.compile(r'^\s*\[\s*mcp_servers\.(?:projectmem|"projectmem")\s*\]', re.M)
 
 
+_CODEX_HEADER = re.compile(
+    r'''^\s*\[+\s*["']?mcp_servers["']?\s*\.\s*["']?projectmem["']?\s*(?:\.\s*([^\]\s]+)\s*)?\]'''
+)
+
+
+def codex_own_settings(path: Path) -> list[str]:
+    """What the user added to our table, sub-tables such as tool approvals included.
+
+    Read as text: Python 3.10 has no TOML parser. An entry written in another form
+    is not one `codex mcp add` wrote, so it counts as the user's own as well.
+    """
+    try:
+        lines = path.read_text(encoding="utf-8-sig").splitlines()
+    except (OSError, ValueError):
+        return ["a config that could not be read"]
+    own: set[str] = set()
+    found = inside = False
+    for line in lines:
+        header = _CODEX_HEADER.match(line)
+        if header:
+            found = inside = True
+            if header[1]:
+                own.add(header[1].split(".")[0].strip("\"'"))
+                inside = False
+        elif re.match(r"\s*\[+[^\],]*\]+\s*(#.*)?$", line) and not re.match(r"\s*\[[\s\"'\]]", line):
+            inside = False
+        elif inside and (key := re.match(r"""\s*(?:"([^"]+)"|'([^']+)'|([\w-]+))\s*[.=]""", line)):
+            own.add(key[1] or key[2] or key[3])
+    return sorted(own - {"command", "args"}) if found else ["another way of writing it"]
+
+
 def _codex_block(want: dict) -> str:
     # JSON string escapes are valid TOML basic strings, Windows paths included.
     args = ", ".join(json.dumps(a) for a in want["args"])
@@ -347,7 +402,7 @@ def _codex_block(want: dict) -> str:
 
 def setup_codex() -> Outcome:
     want = server_entry()
-    codex = shutil.which("codex")
+    codex = which("codex")
     path = codex_config_path()
     if codex is None:
         # No codex binary: append our table as text and touch nothing else.
@@ -368,7 +423,9 @@ def setup_codex() -> Outcome:
     state, name = existing_state(servers, want)
     if state == "unchanged":
         return Outcome(lines=["MCP server already set up in Codex"])
-    left = _left_alone(state, name, "Codex")
+    left = _left_alone(state, name, "Codex") or _has_own_settings(
+        state, codex_own_settings(path), want, "Codex"
+    )
     if left:
         return left
     add = [codex, "mcp", "add", SERVER_NAME, "--", want["command"], *want["args"]]

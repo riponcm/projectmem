@@ -26,6 +26,7 @@ import typer
 
 from projectmem.glyphs import RUNNING, STOPPED
 from projectmem.models import Event
+from projectmem.safepath import module_args
 from projectmem.storage import (
     MEM_DIR,
     append_event,
@@ -182,7 +183,9 @@ def _running_pid(root: Path | None = None) -> int | None:
         pid = int(pf.read_text(encoding="utf-8").strip())
     except (ValueError, OSError):
         return None
-    if _pid_alive(pid):
+    # The file can arrive in a cloned repo. 0 and negative numbers mean whole
+    # groups of processes to os.kill (-1 is every process you own).
+    if 1 < pid < 2**31 and _pid_alive(pid):
         return pid
     # Genuinely stale — the process is gone, so the file is noise.
     try:
@@ -190,6 +193,21 @@ def _running_pid(root: Path | None = None) -> int | None:
     except OSError:
         pass
     return None
+
+
+def _is_another_program(pid: int) -> bool:
+    """True when `ps` shows that this pid is plainly not a watcher."""
+    if sys.platform.startswith("win"):
+        return False
+    try:
+        shown = subprocess.run(
+            ["ps", "-ww", "-o", "command=", "-p", str(pid)],
+            capture_output=True, text=True, errors="replace", timeout=5,
+            stdin=subprocess.DEVNULL,
+        ).stdout.strip()
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return bool(shown) and "watch" not in shown
 
 
 def _cleanup_pid_file(root: Path | None = None) -> None:
@@ -286,7 +304,7 @@ def _run_as_daemon(root: Path | None = None) -> None:
         typer.echo(f"\033[31mprojectmem:\033[0m Cannot open log file: {e}", err=True)
         return
 
-    cmd = [sys.executable, "-m", "projectmem.cli", "watch", "--worker"]
+    cmd = [sys.executable, *module_args("projectmem.cli"), "watch", "--worker"]
 
     try:
         if sys.platform.startswith("win"):
@@ -472,6 +490,14 @@ def _stop_daemon(root: Path | None = None) -> None:
     pid = _running_pid(root)
     if pid is None:
         typer.echo("\033[33mprojectmem:\033[0m No watcher running.")
+        return
+
+    if _is_another_program(pid):
+        _cleanup_pid_file(root)
+        typer.echo(
+            f"\033[33mprojectmem:\033[0m PID {pid} is not a watcher, so it was left "
+            "running (removed the stale PID file)."
+        )
         return
 
     try:

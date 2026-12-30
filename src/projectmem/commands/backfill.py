@@ -68,7 +68,7 @@ def run(limit: int = 20, root: Path | None = None) -> None:
                 git_commit=commit_hash,
                 notes="Created during backfill"
             )
-            append_event(issue_event, root)
+            append_event(issue_event, root, share=False)
         elif "revert" in msg_lower:
             event_type = "attempt"
             outcome = "failed"
@@ -87,7 +87,7 @@ def run(limit: int = 20, root: Path | None = None) -> None:
             notes=f"Auto-backfilled from git commit by {author}"
         )
         
-        append_event(event, root)
+        append_event(event, root, share=False)
         new_count += 1
 
     if new_count > 0:

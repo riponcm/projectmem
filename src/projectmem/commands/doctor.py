@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import string
 import sys
 from datetime import datetime, timezone
@@ -35,6 +36,7 @@ from projectmem.project_registry import (
     register,
     unregister,
 )
+from projectmem.safepath import memory_problem
 from projectmem.storage import MEM_DIR, is_project_mem_dir
 
 # Where people actually keep code. Scanned shallowly and only when asked.
@@ -289,6 +291,16 @@ def _reverted_configs(pinned: list[tuple[str, Path]]) -> list[tuple[str, str]]:
     _save_state(state)
     return reverted
 
+def _starts_the_old_way(path: Path) -> bool:
+    """True when a config starts the server with a plain `-m`, from before 0.3.9."""
+    try:
+        text = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return False
+    text = re.sub(r"[\s'\"]", "", text)
+    return "-m,projectmem.mcp_server" in text.replace("-P,-m,projectmem.mcp_server", "")
+
+
 def run(
     fix: bool = False,
     depth: int = 4,
@@ -366,6 +378,16 @@ def run(
         typer.secho(f"\n  {OK} Every registered project still has its memory", fg=typer.colors.GREEN)
 
     # ── 3. client configs still pinned to one repo ──
+    refused = [
+        found for record in registry.projects
+        if record.path.is_dir() and (found := memory_problem(record.path / ".projectmem"))
+    ]
+    if refused:
+        problems += 1
+        typer.secho(f"\n  {WARN} Project(s) whose memory cannot be used", fg=typer.colors.YELLOW)
+        for found in refused:
+            typer.echo(f"      {found}")
+
     # Scanned once here so the project-scoped configs are included and the
     # unreadable ones can be reported rather than silently skipped.
     scanned = _projectmem_client_configs(Path.cwd())
@@ -400,6 +422,18 @@ def run(
     else:
         _reverted_configs([])   # record the clean state so a later revert is visible
         typer.secho(f"\n  {OK} No MCP client config is pinned to a single repo", fg=typer.colors.GREEN)
+
+    # A tip, not a problem: the old entry keeps working (see projectmem/__init__.py).
+    older = [
+        (client, path) for client, path, state in scanned
+        if state != "unreadable" and _starts_the_old_way(path)
+    ]
+    if older:
+        typer.echo("\n  Tip: safer start available since 0.3.9 for")
+        for client, path in older:
+            typer.echo(f"      {client}  {path}")
+        typer.echo("      Run `pjm init --agent <client>` once for each. In an entry you wrote")
+        typer.echo('      yourself, put "-P" before "-m" in its args (Python 3.11 or newer).')
 
     _update_line(online)
 

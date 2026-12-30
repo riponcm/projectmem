@@ -15,7 +15,8 @@ from projectmem.cli import app
 from projectmem.commands import agent_hooks, agent_setup
 
 PY = sys.executable
-OURS = {"command": PY, "args": ["-m", "projectmem.mcp_server"]}
+OURS = agent_setup.server_entry()
+OURS_LINE = [OURS["command"], *OURS["args"]]
 
 
 @pytest.fixture
@@ -159,7 +160,7 @@ def test_refuses_a_config_it_cannot_read_and_prints_the_entry(home: Path, text: 
 
     assert not outcome.ok
     assert _cursor(home).read_text() == text
-    assert any(json.dumps(PY)[1:-1] in line for line in outcome.lines)
+    assert any(json.dumps(OURS["command"])[1:-1] in line for line in outcome.lines)
 
 
 @pytest.mark.skipif(os.name == "nt", reason="symlinks need privileges on Windows")
@@ -199,7 +200,7 @@ def test_claude_code_adds_through_its_own_cli(home: Path, monkeypatch: pytest.Mo
     assert outcome.ok and outcome.changed
     assert cli.calls == [[
         "/bin/claude", "mcp", "add", "--scope", "user", "projectmem", "--",
-        PY, "-m", "projectmem.mcp_server",
+        *OURS_LINE,
     ]]
     settings = json.loads((home / ".claude" / "settings.json").read_text())
     assert set(settings["hooks"]) == {"PreToolUse", "SessionStart"}
@@ -263,13 +264,13 @@ def test_codex_adds_through_its_own_cli(home: Path, monkeypatch: pytest.MonkeyPa
     outcome = agent_setup.setup("codex")
 
     assert outcome.ok and outcome.changed
-    assert cli.calls[-1] == ["/bin/codex", "mcp", "add", "projectmem", "--", PY, "-m", "projectmem.mcp_server"]
+    assert cli.calls[-1] == ["/bin/codex", "mcp", "add", "projectmem", "--", *OURS_LINE]
     assert (home / ".codex" / "hooks.json").exists()
 
 
 def test_codex_unchanged_adds_nothing(home: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(agent_setup.shutil, "which", lambda name: f"/bin/{name}")
-    rows = [_codex_row("projectmem", PY, ["-m", "projectmem.mcp_server"])]
+    rows = [_codex_row("projectmem", OURS["command"], OURS["args"])]
     cli = FakeCli(monkeypatch, {"mcp list": (0, json.dumps(rows))})
 
     agent_setup.setup_codex()

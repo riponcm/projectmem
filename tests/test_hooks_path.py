@@ -207,7 +207,7 @@ def test_resolver_prefers_the_pjm_next_to_the_interpreter(tmp_path, monkeypatch)
     binary = _fake_prefix(tmp_path, "pjm", "bin")
     monkeypatch.setattr(hooks, "_is_windows", lambda: False)
     monkeypatch.setattr(hooks.sys, "prefix", str(binary.parent.parent))
-    monkeypatch.setattr(hooks.shutil, "which", lambda name: f"/opt/anaconda3/bin/{name}")
+    monkeypatch.setattr(shutil, "which", lambda name: f"/opt/anaconda3/bin/{name}")
 
     assert _resolve_pjm_binary() == binary.as_posix()
 
@@ -218,7 +218,7 @@ def test_resolver_falls_back_to_path_without_an_adjacent_pjm(tmp_path, monkeypat
     (tmp_path / "venv" / "bin").mkdir(parents=True)
     monkeypatch.setattr(hooks, "_is_windows", lambda: False)
     monkeypatch.setattr(hooks.sys, "prefix", str(tmp_path / "venv"))
-    monkeypatch.setattr(hooks.shutil, "which", lambda name: "/usr/local/bin/pjm" if name == "pjm" else None)
+    monkeypatch.setattr(shutil, "which", lambda name: "/usr/local/bin/pjm" if name == "pjm" else None)
 
     assert _resolve_pjm_binary() == "/usr/local/bin/pjm"
 
@@ -230,7 +230,7 @@ def test_resolver_skips_an_adjacent_pjm_that_is_not_executable(tmp_path, monkeyp
     binary.chmod(0o644)
     monkeypatch.setattr(hooks, "_is_windows", lambda: False)
     monkeypatch.setattr(hooks.sys, "prefix", str(binary.parent.parent))
-    monkeypatch.setattr(hooks.shutil, "which", lambda name: "/usr/local/bin/pjm" if name == "pjm" else None)
+    monkeypatch.setattr(shutil, "which", lambda name: "/usr/local/bin/pjm" if name == "pjm" else None)
 
     assert _resolve_pjm_binary() == "/usr/local/bin/pjm"
 
@@ -241,7 +241,7 @@ def test_resolver_finds_scripts_pjm_exe_on_windows(tmp_path, monkeypatch) -> Non
     binary = _fake_prefix(tmp_path, "pjm.exe", "Scripts")
     monkeypatch.setattr(hooks, "_is_windows", lambda: True)
     monkeypatch.setattr(hooks.sys, "prefix", str(binary.parent.parent))
-    monkeypatch.setattr(hooks.shutil, "which", lambda name: r"C:\Anaconda3\Scripts\pjm.exe")
+    monkeypatch.setattr(shutil, "which", lambda name: r"C:\Anaconda3\Scripts\pjm.exe")
 
     assert _resolve_pjm_binary() == binary.as_posix()
     assert "\\" not in _resolve_pjm_binary()
@@ -253,7 +253,7 @@ def test_resolver_with_nothing_found_is_the_bare_name(tmp_path, monkeypatch) -> 
     (tmp_path / "venv").mkdir()
     monkeypatch.setattr(hooks, "_is_windows", lambda: False)
     monkeypatch.setattr(hooks.sys, "prefix", str(tmp_path / "venv"))
-    monkeypatch.setattr(hooks.shutil, "which", lambda name: None)
+    monkeypatch.setattr(shutil, "which", lambda name: None)
 
     assert _resolve_pjm_binary() == "pjm"
 

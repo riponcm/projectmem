@@ -3,9 +3,12 @@
 The PROJECTMEM_HOME registry is isolated per-test by conftest, so these never
 touch the real ~/.projectmem/projects.json.
 """
+import http.server
 import json
 import re
 import shutil
+import socket
+import threading
 
 import pytest
 import typer
@@ -163,3 +166,83 @@ def test_dashboard_output_follows_projectmem_home(tmp_path, monkeypatch):
     dashboard_command.run(open_browser=False)
 
     assert (home / "dashboard" / "index.html").is_file()
+
+
+# ── live server: only this machine's own names (DNS rebinding) ──────────
+
+
+@pytest.fixture
+def live_port(tmp_path, monkeypatch):
+    """A real `--serve` server on a free port, stopped after the test."""
+    _make(tmp_path, "alpha", [ISSUE, FIX])
+    started = []
+    ready = threading.Event()
+
+    class Recorded(http.server.ThreadingHTTPServer):
+        def serve_forever(self, *args, **kwargs):
+            started.append(self)
+            ready.set()
+            super().serve_forever(*args, **kwargs)
+
+    monkeypatch.setattr(http.server, "ThreadingHTTPServer", Recorded)
+    thread = threading.Thread(
+        target=dashboard_command._serve, args=(0, False), daemon=True
+    )
+    thread.start()
+    assert ready.wait(10)
+    yield started[0].server_address[1]
+    started[0].shutdown()
+    thread.join(10)
+
+
+def _get(port, host, path="/"):
+    """One raw request; `host=None` sends no Host header at all."""
+    header = "" if host is None else f"Host: {host}\r\n"
+    request = f"GET {path} HTTP/1.0\r\n{header}\r\n"
+    with socket.create_connection(("127.0.0.1", port), timeout=10) as conn:
+        conn.sendall(request.encode("latin-1"))
+        reply = b"".join(iter(lambda: conn.recv(65536), b""))
+    head, _, body = reply.decode("utf-8").partition("\r\n\r\n")
+    return int(head.split()[1]), head, body
+
+
+@pytest.mark.parametrize("host", [
+    None, "127.0.0.1", "127.0.0.1:8787", "localhost:9999", "LocalHost.:80",
+    "127.0.0.1.", "[::1]", "[::1]:12345",
+])
+def test_serve_answers_this_machines_names_on_any_port(live_port, host):
+    status, head, body = _get(live_port, host)
+    assert status == 200 and "var DATA=" in body
+    assert "X-Content-Type-Options: nosniff" in head
+    assert "Referrer-Policy: no-referrer" in head
+
+
+@pytest.mark.parametrize("host", [
+    "evil.example", "evil.example:8787", "localhost.evil.example",
+    "127.0.0.1.evil.example", "evil.example@localhost", "0.0.0.0:8787",
+    "[::2]", "::1", "localhost:80:evil.example", "",
+])
+@pytest.mark.parametrize("path", ["/", "/p0.html"])
+def test_serve_refuses_any_other_host(live_port, host, path):
+    status, head, body = _get(live_port, host, path)
+    assert status == 403
+    assert "text/plain" in head
+    assert "only answers to" in body
+    assert "alpha" not in body
+
+
+def test_served_project_page_uses_the_packaged_chart_library(
+    live_port, tmp_path, monkeypatch
+):
+    from projectmem.commands import visualize
+
+    fake = tmp_path / "d3.v7.min.js"
+    fake.write_text('var fake="</body>";', encoding="utf-8")
+    monkeypatch.setattr(visualize, "D3_ASSET", fake)
+
+    status, _, body = _get(live_port, "localhost", "/p0.html")
+
+    assert status == 200
+    assert '<script>\nvar fake="</body>";\n</script>' in body
+    assert "d3js.org/d3" not in body
+    assert body.rindex("All projects") < body.rindex("</body>")

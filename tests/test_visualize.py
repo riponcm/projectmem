@@ -1,9 +1,15 @@
 from __future__ import annotations
 
+import os
+import subprocess
 from pathlib import Path
 
+import pytest
+
+from projectmem.commands import dashboard, visualize, wrap
 from projectmem.commands.visualize import _location_path_for_graph, build_graph_data
 from projectmem.models import Event
+from projectmem.storage import append_event, initialize, write_current_issue
 
 
 def test_location_path_for_graph_accepts_file_path_without_line(tmp_path: Path) -> None:
@@ -401,3 +407,183 @@ def test_json_for_script_escapes_tag_characters() -> None:
 
     assert "<" not in payload and ">" not in payload
     assert _json.loads(payload)["s"] == "</script><script>alert(1)</script>"
+
+
+# ── private files stay out of git ────────────────────────────────────────
+
+PRIVATE_ENTRIES = (
+    ".projectmem/viz.html",
+    ".projectmem/context_inject.md",
+    ".projectmem/.current_issue",
+)
+
+
+def _old_install(tmp_path: Path, gitignore: bytes | None, git: bool = True) -> Path:
+    """A project set up by an earlier release, then given this .gitignore."""
+    initialize(tmp_path)
+    if git:
+        subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
+    path = tmp_path / ".gitignore"
+    if gitignore is None:
+        path.unlink()
+    else:
+        path.write_bytes(gitignore)
+    return path
+
+
+def _visualize(root: Path, output: Path | None = None) -> None:
+    visualize.run(root=root, output=output, open_browser=False)
+
+
+def test_init_ignores_every_private_file(tmp_path: Path) -> None:
+    initialize(tmp_path)
+    lines = (tmp_path / ".gitignore").read_text(encoding="utf-8").splitlines()
+    assert set(PRIVATE_ENTRIES) <= set(lines)
+
+
+def test_visualize_covers_an_existing_install_and_keeps_crlf(tmp_path: Path) -> None:
+    before = b"\xef\xbb\xbfnode_modules/\r\n.projectmem/events.jsonl\r\n# mine"
+    path = _old_install(tmp_path, before)
+
+    _visualize(tmp_path)
+    after = path.read_bytes()
+    _visualize(tmp_path)
+
+    assert after.startswith(before + b"\r\n")
+    assert path.read_bytes() == after  # nothing missing, nothing touched
+    assert after.count(b"\n") == after.count(b"\r\n")
+    assert after == before + b"\r\n.projectmem/viz.html\r\n"  # only what it wrote
+
+
+def test_visualize_edits_nothing_when_git_already_ignores_the_folder(tmp_path: Path) -> None:
+    path = _old_install(tmp_path, b"mine\n")
+    (tmp_path / ".git" / "info").mkdir(exist_ok=True)
+    (tmp_path / ".git" / "info" / "exclude").write_text(".projectmem/\n")
+    _visualize(tmp_path)
+    assert path.read_bytes() == b"mine\n"
+    # A monorepo root that covers its packages counts as well.
+    (tmp_path / ".git" / "info" / "exclude").write_text("")
+    path.write_bytes(b"**/.projectmem/\n")
+    package = tmp_path / "pkg"
+    package.mkdir()
+    initialize(package)
+    (package / ".gitignore").unlink()
+    _visualize(package)
+    assert not (package / ".gitignore").exists()
+
+
+@pytest.mark.parametrize("line", [b".projectmem/\n", b"/.projectmem\n"])
+def test_visualize_leaves_a_fully_ignored_folder_alone(tmp_path: Path, line: bytes) -> None:
+    path = _old_install(tmp_path, line)
+    _visualize(tmp_path)
+    assert path.read_bytes() == line
+
+
+def test_visualize_creates_gitignore_only_inside_a_git_repo(tmp_path: Path) -> None:
+    plain, repo = tmp_path / "plain", tmp_path / "repo"
+    plain.mkdir()
+    repo.mkdir()
+
+    plain_ignore = _old_install(plain, None, git=False)
+    _visualize(plain)
+    assert not plain_ignore.exists()
+
+    path = _old_install(repo, None)
+    _visualize(repo)
+    assert ".projectmem/viz.html" in path.read_text(encoding="utf-8")
+
+
+def test_visualize_elsewhere_adds_nothing(tmp_path: Path) -> None:
+    path = _old_install(tmp_path, b"mine\n")
+    _visualize(tmp_path, output=tmp_path / "out" / "page.html")
+    assert path.read_bytes() == b"mine\n"
+
+
+def test_visualize_succeeds_when_gitignore_is_read_only(tmp_path: Path, capsys) -> None:
+    path = _old_install(tmp_path, b"mine\n")
+    path.chmod(0o444)
+    try:
+        if os.access(path, os.W_OK):
+            pytest.skip("this user can write read-only files")
+        _visualize(tmp_path)
+    finally:
+        path.chmod(0o644)
+
+    assert path.read_bytes() == b"mine\n"
+    assert (tmp_path / ".projectmem" / "viz.html").exists()
+    assert "could not update" in capsys.readouterr().err
+
+
+def test_visualize_says_when_viz_is_already_tracked(tmp_path: Path, capsys) -> None:
+    _old_install(tmp_path, b"")
+    _visualize(tmp_path)
+    assert "git rm" not in capsys.readouterr().out
+
+    subprocess.run(
+        ["git", "add", "-f", ".projectmem/viz.html"], cwd=tmp_path, check=True
+    )
+    _visualize(tmp_path)
+    assert "git rm --cached .projectmem/viz.html" in capsys.readouterr().out
+
+
+def test_wrap_covers_an_existing_install_and_log_edits_nothing(tmp_path: Path) -> None:
+    path = _old_install(tmp_path, b"")
+    write_current_issue("0001", tmp_path)  # only an id, and `pjm log` runs all day
+    assert path.read_bytes() == b""
+
+    wrap._inject_message_prefix(tmp_path, "private", {}, 1)
+    assert ".projectmem/context_inject.md" in path.read_text(encoding="utf-8")
+
+
+def test_a_file_the_user_chose_to_commit_is_not_ignored(tmp_path: Path) -> None:
+    path = _old_install(tmp_path, b"!.projectmem/viz.html\n")
+    _visualize(tmp_path)
+    assert "\n.projectmem/viz.html" not in path.read_text(encoding="utf-8")
+
+
+# ── fonts and the chart library ──────────────────────────────────────────
+
+
+def test_page_asks_nobody_for_fonts(tmp_path: Path) -> None:
+    html = _viz_html(tmp_path)
+    assert "fonts.googleapis" not in html
+    assert "fonts.gstatic" not in html
+
+
+def test_chart_library_loads_online_without_a_packaged_copy(
+    tmp_path: Path, monkeypatch
+) -> None:
+    monkeypatch.setattr(visualize, "D3_ASSET", tmp_path / "missing.js")
+    assert visualize.VIZ_TEMPLATE.count("{{D3_SCRIPT}}") == 1
+    assert visualize.D3_ONLINE_TAG in _viz_html(tmp_path)
+
+
+def test_packaged_chart_library_is_inlined_untouched(
+    tmp_path: Path, monkeypatch
+) -> None:
+    fake = tmp_path / "d3.v7.min.js"
+    fake.write_text(
+        'var a="</SCRIPT><!--",b="{{GRAPH_DATA}} {{PJM_VERSION}} \\1 </body>";',
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(visualize, "D3_ASSET", fake)
+    project = tmp_path / "project"
+    project.mkdir()
+    initialize(project)
+    append_event(Event(type="note", summary="see {{D3_SCRIPT}}"), project)
+
+    _visualize(project)
+    html = (project / ".projectmem" / "viz.html").read_text(encoding="utf-8")
+
+    inlined = (
+        '<script>\nvar a="\\x3C/SCRIPT>\\x3C!--",'
+        'b="{{GRAPH_DATA}} {{PJM_VERSION}} \\1 </body>";\n</script>'
+    )
+    assert html.count(inlined) == 1
+    assert "d3js.org/d3" not in html
+    assert "see {{D3_SCRIPT}}" in html  # project text is not replaced by it
+
+    # The served and dashboard copies add their back link to the page's own end.
+    linked = dashboard._back_linked(html)
+    assert inlined in linked
+    assert linked.rindex("All projects") < linked.rindex("</body>")

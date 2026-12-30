@@ -17,6 +17,7 @@ from typing import Any
 import typer
 
 from projectmem.models import Event
+from projectmem.redaction import redact_text
 from projectmem.staleness import is_memory_path
 from projectmem.storage import (
     MEM_DIR,
@@ -163,7 +164,7 @@ def _capture_commit(root: Path) -> None:
         return
 
     # Build summary
-    first_line = msg.strip().split("\n")[0][:120]
+    first_line = _subject(msg)
     summary = f"{matched['prefix']}: {first_line}"
 
     event = Event(
@@ -181,7 +182,7 @@ def _capture_commit(root: Path) -> None:
     )
 
     try:
-        append_event(event, root)
+        append_event(event, root, share=False)
         regenerate_summary(root)
         # Color output for terminal feedback
         colors = {
@@ -205,7 +206,6 @@ def _capture_merge(root: Path) -> None:
         return
 
     commit_hash = get_git_commit(root)
-    first_line = msg.strip().split("\n")[0][:120]
 
     # Deduplicate
     try:
@@ -216,6 +216,7 @@ def _capture_merge(root: Path) -> None:
     except Exception:
         pass
 
+    first_line = _subject(msg)
     event = Event(
         type="note",
         summary=f"Merge: {first_line}",
@@ -229,13 +230,21 @@ def _capture_merge(root: Path) -> None:
     )
 
     try:
-        append_event(event, root)
+        append_event(event, root, share=False)
         regenerate_summary(root)
         typer.echo(
             f"\033[0;35m[projectmem] Auto-captured merge: {first_line}\033[0m"
         )
     except Exception:
         pass
+
+
+def _subject(message: str) -> str:
+    """The first line of a commit message, scrubbed and then cut.
+
+    Cutting first could leave half a token that no pattern recognises.
+    """
+    return redact_text(message.strip().split("\n")[0])[:120]
 
 
 def _classify_message(message: str) -> dict[str, Any] | None:

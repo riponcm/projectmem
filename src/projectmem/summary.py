@@ -5,7 +5,7 @@ from collections import defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
 
-from projectmem.models import Event, location_to_file, superseded_ids
+from projectmem.models import Event, location_to_file, superseded_ids, without_headings
 from projectmem.storage import (
     clip_record,
     issues_dir,
@@ -292,16 +292,21 @@ def infer_file_mentions(text: str) -> list[str]:
 
 
 def write_issue_files(events: list[Event], root: Path | None = None) -> None:
+    folder = issues_dir(root)  # checked once, not once per issue
     for issue_id, issue_events in group_issue_events(events).items():
+        # The id becomes part of a file name and events.jsonl can be committed.
+        if not re.fullmatch(r"[\w-]{1,64}", str(issue_id)):
+            continue
         issue = next((event for event in issue_events if event.type == "issue"), None)
         if issue is None:
             continue
         slug = slugify(issue.summary)
-        path = issues_dir(root) / f"{issue_id}-{slug}.md"
-        lines = [f"# #{issue_id} {issue.summary}", ""]
+        folder.mkdir(exist_ok=True)
+        path = folder / f"{issue_id}-{slug}.md"
+        lines = [f"# #{issue_id} {without_headings(issue.summary)}", ""]
         for event in issue_events:
             loc = f" [{event.location}]" if event.location else ""
-            detail = f"- {event.timestamp} `{event.type}`: {event.summary}{loc}"
+            detail = f"- {event.timestamp} `{event.type}`: {without_headings(event.summary)}{loc}"
             if event.outcome:
                 detail += f" ({event.outcome})"
             lines.append(detail)

@@ -8,6 +8,7 @@ import sys
 from pathlib import Path
 
 from projectmem.models import Event
+from projectmem.safepath import memory_problem, problem, run_git
 
 MEM_DIR = ".projectmem"
 SUMMARY_FILE = "summary.md"
@@ -79,12 +80,27 @@ def discover_mem_dir(start: Path | None = None) -> Path | None:
     return None
 
 
+def _checked(mem: Path) -> Path:
+    found = memory_problem(mem)
+    if found:
+        raise ProjectMemError(found)
+    return mem
+
+
+def leaves_project(path: Path, root: Path) -> bool:
+    """For the files beside `.projectmem/`: warn, so the caller can skip one."""
+    found = problem(path, root)
+    if found:
+        print(f"projectmem: skipped. {found}", file=sys.stderr)
+    return bool(found)
+
+
 def require_mem_dir(root: Path | None = None) -> Path:
     # If an explicit root was given, honor only that root (back-compat).
     if root is not None:
         path = mem_path(root)
         if path.exists():
-            return path
+            return _checked(path)
         raise ProjectMemError(
             f"No .projectmem directory found in {root}. Run `projectmem init`."
         )
@@ -95,10 +111,10 @@ def require_mem_dir(root: Path | None = None) -> Path:
     # (`~/.projectmem/`, no config.toml) for a project.
     cwd_path = mem_path(None)
     if is_project_mem_dir(cwd_path):
-        return cwd_path
+        return _checked(cwd_path)
     found = discover_mem_dir(None)
     if found is not None:
-        return found
+        return _checked(found)
     raise ProjectMemError(
         f"No .projectmem directory found in {Path.cwd()} or any parent. "
         f"If running over MCP, set the project root via the `cwd` field in your "
@@ -134,6 +150,7 @@ def issues_dir(root: Path | None = None) -> Path:
 def initialize(root: Path | None = None) -> Path:
     root_path = root or Path.cwd()
     project_dir = mem_path(root_path)
+    _checked(project_dir)  # before anything is created through a link
     project_dir.mkdir(exist_ok=True)
     (project_dir / ISSUES_DIR).mkdir(exist_ok=True)
     (project_dir / EVENTS_FILE).touch(exist_ok=True)
@@ -170,6 +187,29 @@ def initialize(root: Path | None = None) -> Path:
     ensure_gitignore_entry(root_path)
     register_project(root_path)
     return project_dir
+
+
+_NOT_SHARED = re.compile(r"^\s*global_memory\s*=\s*false\b", re.MULTILINE)
+
+
+def shares_globally(root: Path | None = None) -> bool:
+    """False for a project set up with `pjm init --no-global`."""
+    mem = discover_mem_dir(root)  # walks up, so it holds in the subfolders too
+    try:
+        text = (mem / CONFIG_FILE).read_bytes() if mem else b""
+    except OSError:
+        return True
+    return not _NOT_SHARED.search(text.decode("utf-8-sig", errors="replace"))
+
+
+def keep_out_of_global(root: Path | None = None) -> None:
+    """Remember `--no-global`: later notes stay out of the shared store as well."""
+    if shares_globally(root):
+        config = mem_path(root) / CONFIG_FILE
+        # At the top, where it cannot land inside a [table].
+        config.write_bytes(
+            b"global_memory = false\n" + config.read_bytes().removeprefix(b"\xef\xbb\xbf")
+        )
 
 
 def registry_path() -> Path:
@@ -599,12 +639,21 @@ def initial_plan(root: Path) -> str:
     )
 
 
-def ensure_gitignore_entry(root: Path, extra: list[str] | None = None) -> None:
-    """Add projectmem's runtime + scratch files to .gitignore.
+def ensure_gitignore_entry(
+    root: Path, extra: list[str] | None = None, *, only: str | None = None
+) -> None:
+    """Add projectmem's runtime + private files to .gitignore.
 
     Default policy: commit distilled team knowledge (summary.md, PROJECT_MAP.md,
-    AI_INSTRUCTIONS.md, issues/), ignore the raw log + runtime files.
+    AI_INSTRUCTIONS.md, issues/), ignore the raw log, runtime files and the
+    generated files that repeat the log (viz.html, context_inject.md).
     For total privacy, users can manually add `.projectmem/` to their .gitignore.
+
+    `only` is for commands other than `pjm init`, about to leave one private file
+    behind: just that file is added, and only if git does not ignore it already
+    (.git/info/exclude, a global or parent .gitignore count too).
+
+    Only appends, so the user's lines and line endings stay as they are.
     """
     gitignore = root / ".gitignore"
     entries = [
@@ -612,15 +661,43 @@ def ensure_gitignore_entry(root: Path, extra: list[str] | None = None) -> None:
         f"{MEM_DIR}/watch.pid",
         f"{MEM_DIR}/watch.log",
         f"{MEM_DIR}/structure.json",
+        f"{MEM_DIR}/viz.html",
+        f"{MEM_DIR}/context_inject.md",
+        f"{MEM_DIR}/{CURRENT_ISSUE_MARKER}",
         *(extra or []),
     ]
-    existing = gitignore.read_text(encoding="utf-8") if gitignore.exists() else ""
-    existing_lines = existing.splitlines()
-    new_entries = [e for e in entries if e not in existing_lines]
-    if not new_entries:
+    if leaves_project(gitignore, root):
         return
-    prefix = "" if not existing_lines or existing_lines[-1] == "" else "\n"
-    gitignore.write_text(existing + prefix + "\n".join(new_entries) + "\n", encoding="utf-8")
+    if only:
+        entries = [f"{MEM_DIR}/{only}"]
+        # git does not look behind a linked memory folder either.
+        if mem_path(root).is_symlink() or run_git(root, "check-ignore", "--", entries[0]):
+            return
+    new_entries = entries
+    try:
+        exists = gitignore.exists()
+        if only and not exists:
+            resolved = root.resolve()
+            if not any((p / ".git").exists() for p in (resolved, *resolved.parents)):
+                return
+        existing = gitignore.read_bytes() if exists else b""
+        lines = existing.decode("utf-8-sig", errors="replace").splitlines()
+        present = {line.rstrip() for line in lines}
+        # `!entry` is the user's own choice to commit the file.
+        new_entries = [e for e in entries if e not in present and f"!{e}" not in present]
+        if not new_entries:
+            return
+        newline = "\r\n" if b"\r\n" in existing else "\n"
+        prefix = "" if not existing or existing.endswith((b"\n", b"\r")) else newline
+        added = prefix + "".join(entry + newline for entry in new_entries)
+        with gitignore.open("ab") as handle:
+            handle.write(added.encode("utf-8"))
+    except OSError:
+        print(
+            f"projectmem: could not update {gitignore}. Add these lines yourself: "
+            + " ".join(new_entries),
+            file=sys.stderr,
+        )
 
 
 def read_events(root: Path | None = None) -> list[Event]:
@@ -657,21 +734,17 @@ def append_jsonl(path: Path, record: dict) -> None:
         handle.write(joiner + json.dumps(record, sort_keys=True) + "\n")
 
 
-def append_event(event: Event, root: Path | None = None) -> Event:
+def append_event(event: Event, root: Path | None = None, share: bool = True) -> Event:
+    """Log one event. `share=False` keeps its text out of the machine-wide store,
+    for text somebody else may have written, such as a commit message."""
     # Scrub known secret patterns out of user-supplied text fields BEFORE
     # they touch disk. "100% local" implies "100% your responsibility" only
     # if we let secrets leak through; default-on redaction is the trust
     # contract. Opt out via ``PROJECTMEM_NO_REDACT=1``.
     try:
-        from projectmem.redaction import redact_event_fields
+        from projectmem.redaction import print_notice, redact_event_fields
 
-        fired = redact_event_fields(event)
-        if fired:
-            kinds = ", ".join(sorted(set(fired)))
-            print(
-                f"projectmem: redacted {len(fired)} secret(s) before write ({kinds})",
-                file=sys.stderr,
-            )
+        print_notice(redact_event_fields(event))
     except Exception:
         # Redaction is a guardrail, not a gatekeeper — if anything goes
         # wrong inside the scrubber we still write the event. Better a
@@ -688,7 +761,12 @@ def append_event(event: Event, root: Path | None = None) -> Event:
     # in plain English won't surface a fake Next.js gotcha to other projects.
     # Failures here are non-fatal — the local event is already persisted;
     # only the optional cross-project propagation is at risk.
-    if event.type in ("attempt", "decision", "note") and event.summary:
+    if (
+        share
+        and event.type in ("attempt", "decision", "note")
+        and event.summary
+        and shares_globally(root)
+    ):
         try:
             from projectmem.global_memory import auto_promote_event, detect_stack
 

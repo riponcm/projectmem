@@ -21,7 +21,7 @@ from typing import Any
 
 import typer
 
-from projectmem.models import Event, location_to_file, superseded_ids
+from projectmem.models import Event, location_to_file, superseded_ids, without_headings
 from projectmem.storage import (
     git_file_list,
     read_events,
@@ -274,7 +274,7 @@ def _build_warnings(
     warnings: list[str] = []
     for _, event in scored:
         if event.type == "attempt" and event.outcome == "failed":
-            summary = event.summary
+            summary = without_headings(event.summary)
             if level == "emergency":
                 summary = _smart_truncate(summary, 60)
             elif level == "ultra":
@@ -300,7 +300,7 @@ def _build_decisions(
 
     for _, event in scored:
         if event.type == "decision":
-            summary = event.summary
+            summary = without_headings(event.summary)
             if level == "ultra":
                 summary = _smart_truncate(summary, 80)
             line = f"- {summary} ({_age_label(event.timestamp)})\n"
@@ -326,7 +326,7 @@ def _build_fixes(
 
     for _, event in scored:
         if event.type == "fix":
-            summary = event.summary
+            summary = without_headings(event.summary)
             if level == "ultra":
                 summary = _smart_truncate(summary, 80)
             files_str = ""

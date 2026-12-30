@@ -8,10 +8,14 @@ from pathlib import Path
 
 import typer
 
+from projectmem.safepath import confirm_link, memory_entries, one_line, problem, refused_link
 from projectmem.glyphs import ARROW, RULE_DOUBLE, WARN
 from projectmem.storage import (
     initialize,
+    keep_out_of_global,
+    leaves_project,
     refresh_ai_instructions,
+    shares_globally,
     splice_global_memory_block,
 )
 
@@ -34,8 +38,11 @@ def run(
 
     # Check the agent names first, so a typo stops before anything is written.
     agent_keys = agent_setup.resolve(agents) if agents else []
+    _confirm_links(root or Path.cwd())
     path = initialize(root)
     typer.echo(f"Initialized {path}")
+    if no_global:
+        keep_out_of_global(root)  # before backfill logs anything
 
     # initialize() leaves an existing AI_INSTRUCTIONS.md alone, so a project
     # made by an older release would keep that release's guidance for good.
@@ -108,7 +115,7 @@ def run(
         _try_auto_backfill(root_path)
 
     # Inherit global memory unless opted out
-    if not no_global:
+    if not no_global and shares_globally(root):
         _inherit_global_memory(root_path, global_tags)
 
     # Auto-start the file watcher (guarded — skips in CI / non-interactive / no-watchdog)
@@ -136,6 +143,28 @@ def run(
     typer.echo(
         "\n  Next: Start an AI session to refine PROJECT_MAP.md and capture decisions."
     )
+
+
+def _confirm_links(root: Path) -> None:
+    """Ask once about links that lead outside the project.
+
+    Only a person can tell a link they made from one that came in a download, so
+    without a terminal nothing is asked and initialize() refuses it.
+    """
+    if not (sys.stdin.isatty() and sys.stdout.isatty()):
+        return
+    asked: set[Path] = set()
+    while True:  # behind a confirmed folder there may be more
+        beside = ("CLAUDE.md", "AGENTS.md", ".cursorrules", ".gitignore")
+        paths = [*memory_entries(root / ".projectmem"), *(root / name for name in beside)]
+        refused = [r for path in paths if (r := refused_link(path, root)) and r[0] not in asked]
+        if not refused:
+            return
+        for link, target in dict.fromkeys(refused):
+            asked.add(link)
+            typer.echo(f"{one_line(link)}\n  is a link to {one_line(target)}, outside this project.")
+            if typer.confirm("  Did you make this link yourself, and should projectmem use it?"):
+                confirm_link(link)
 
 
 _CLAUDE_MD_BRIDGE_START = "<!-- >>> projectmem bridge >>> -->"
@@ -214,6 +243,8 @@ def _ensure_bridge_file(
     """
     bridge = _claude_md_bridge(project_name)
     label = path.name
+    if leaves_project(path, path.parent):
+        return
     if path.exists():
         content = path.read_text(encoding="utf-8")
         if _CLAUDE_MD_BRIDGE_START in content and _CLAUDE_MD_BRIDGE_END in content:
@@ -453,7 +484,7 @@ def _extract_project_description(root: Path) -> str | None:
     """Pull a one-line description out of pyproject / package.json / Cargo."""
     # pyproject.toml [project] description = "..."
     py = root / "pyproject.toml"
-    if py.exists():
+    if py.exists() and not problem(py, root):
         try:
             content = py.read_text(encoding="utf-8")
             m = re.search(
@@ -467,7 +498,7 @@ def _extract_project_description(root: Path) -> str | None:
             pass
     # package.json "description"
     pj = root / "package.json"
-    if pj.exists():
+    if pj.exists() and not problem(pj, root):
         try:
             data = json.loads(pj.read_text(encoding="utf-8-sig"))
             desc = data.get("description")
@@ -477,7 +508,7 @@ def _extract_project_description(root: Path) -> str | None:
             pass
     # Cargo.toml [package] description = "..."
     cargo = root / "Cargo.toml"
-    if cargo.exists():
+    if cargo.exists() and not problem(cargo, root):
         try:
             content = cargo.read_text(encoding="utf-8")
             m = re.search(
@@ -497,7 +528,7 @@ def _extract_entry_points(root: Path) -> list[str]:
     """Pull entry-point command lines from pyproject / package.json scripts."""
     entries: list[str] = []
     py = root / "pyproject.toml"
-    if py.exists():
+    if py.exists() and not problem(py, root):
         try:
             content = py.read_text(encoding="utf-8")
             in_scripts = False
@@ -519,7 +550,7 @@ def _extract_entry_points(root: Path) -> list[str]:
         except Exception:
             pass
     pj = root / "package.json"
-    if pj.exists():
+    if pj.exists() and not problem(pj, root):
         try:
             data = json.loads(pj.read_text(encoding="utf-8-sig"))
             scripts = data.get("scripts", {})
@@ -724,12 +755,17 @@ def _print_mcp_config(root: Path, single_project: bool = False) -> None:
     stays supported and remains the stricter choice — a pinned server refuses
     to touch any repo but its own.
     """
+    from projectmem.commands.agent_setup import server_entry
+
     # Absolute path — subprocesses don't inherit shell PATH. json.dumps() rather
     # than the bare string: on Windows sys.executable is C:\Users\...\python.exe,
     # and pasting that raw produces JSON with invalid \U and \n escapes that the
     # client silently fails to parse.
-    py_raw = sys.executable
-    py = json.dumps(py_raw)[1:-1]
+    entry = server_entry()
+    py = json.dumps(entry["command"])[1:-1]
+    args = [json.dumps(arg) for arg in entry["args"]]
+    if single_project:
+        args += ['"--root"', json.dumps(str(root))]
     bar = RULE_DOUBLE * 62
     typer.echo("")
     typer.echo(bar)
@@ -743,11 +779,7 @@ def _print_mcp_config(root: Path, single_project: bool = False) -> None:
     typer.echo('        "projectmem": {')
     typer.echo(f'          "command": "{py}",')
     typer.echo('          "args": [')
-    if single_project:
-        typer.echo('            "-m", "projectmem.mcp_server",')
-        typer.echo(f'            "--root", "{root}"')
-    else:
-        typer.echo('            "-m", "projectmem.mcp_server"')
+    typer.echo(f"            {', '.join(args)}")
     typer.echo('          ]')
     typer.echo("        }")
     typer.echo("      }")
@@ -804,10 +836,7 @@ def _print_mcp_config(root: Path, single_project: bool = False) -> None:
     typer.echo("")
     typer.echo("    [mcp_servers.projectmem]")
     typer.echo(f'    command = "{py}"')
-    if single_project:
-        typer.echo(f'    args = ["-m", "projectmem.mcp_server", "--root", "{root}"]')
-    else:
-        typer.echo('    args = ["-m", "projectmem.mcp_server"]')
+    typer.echo(f"    args = [{', '.join(args)}]")
     typer.echo("")
     typer.echo("  Client config file locations:")
     if sys.platform == "darwin":

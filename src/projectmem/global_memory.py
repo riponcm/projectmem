@@ -15,7 +15,10 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
-from projectmem.storage import append_jsonl
+from projectmem.models import clean_text
+from projectmem.redaction import redact_text
+from projectmem.safepath import problem
+from projectmem.storage import append_jsonl, shares_globally
 
 
 # ── Paths ──
@@ -114,6 +117,8 @@ def detect_stack(root: Path) -> dict[str, Any]:
         target = root / detector["file"]
         is_dir = detector.get("is_dir", False)
 
+        if problem(target, root):
+            continue
         if (is_dir and target.is_dir()) or (not is_dir and target.exists()):
             tags.update(detector["tags"])
             manifest_files.append(detector["file"])
@@ -163,7 +168,8 @@ def detect_stack(root: Path) -> dict[str, Any]:
     # becomes eligible for cross-project promotion machine-wide. Best-effort —
     # cache failures must not break stack detection.
     try:
-        record_promotable_libraries(result["libraries"] + result["tags"])
+        if shares_globally(root):
+            record_promotable_libraries(result["libraries"] + result["tags"])
     except Exception:
         pass
 
@@ -402,7 +408,7 @@ def add_pattern(
     """Add a cross-project pattern to global memory."""
     entry = {
         "id": f"pat_{uuid4().hex[:12]}",
-        "pattern": pattern,
+        "pattern": redact_text(pattern),
         "tags": tags or [],
         "source_project": source_project,
         "confidence": confidence,
@@ -424,7 +430,7 @@ def add_gotcha(
     entry = {
         "id": f"got_{uuid4().hex[:12]}",
         "library": library.lower(),
-        "gotcha": gotcha,
+        "gotcha": redact_text(gotcha),
         "tags": tags or [],
         "source_project": source_project,
         "version_range": version_range,
@@ -534,6 +540,11 @@ def build_inherited_instructions(
     if not patterns and not gotchas:
         return ""
 
+    def one_line(value: object) -> str:
+        return " ".join(clean_text(str(value or "")).split())
+
+    # AI_INSTRUCTIONS.md is committed, so it never names the project a lesson
+    # came from; `pjm global list` does.
     lines = [
         "## Global Memory — Inherited Knowledge\n",
         "The following patterns and gotchas were inherited from your global memory",
@@ -543,22 +554,16 @@ def build_inherited_instructions(
     if gotchas:
         lines.append("### Library Gotchas\n")
         for g in gotchas:
-            lib = g.get("library", "unknown")
-            gotcha = g.get("gotcha", "")
-            source = g.get("source_project", "")
-            source_str = f" (from {source})" if source else ""
-            version = g.get("version_range", "")
+            lib = one_line(g.get("library", "unknown"))
+            version = one_line(g.get("version_range"))
             version_str = f" [{version}]" if version else ""
-            lines.append(f"- **{lib}**{version_str}: {gotcha}{source_str}")
+            lines.append(f"- **{lib}**{version_str}: {one_line(g.get('gotcha'))}")
         lines.append("")
 
     if patterns:
         lines.append("### Cross-Project Patterns\n")
         for p in patterns:
-            pattern = p.get("pattern", "")
-            source = p.get("source_project", "")
-            source_str = f" (from {source})" if source else ""
-            lines.append(f"- {pattern}{source_str}")
+            lines.append(f"- {one_line(p.get('pattern'))}")
         lines.append("")
 
     return "\n".join(lines)
@@ -592,6 +597,17 @@ def import_all(data: dict[str, Any], merge: bool = True) -> dict[str, int]:
 
     Returns counts of imported entries.
     """
+    data = dict(data)
+    for key, field in (("patterns", "pattern"), ("gotchas", "gotcha")):
+        if key in data:
+            data[key] = [
+                {**e, field: redact_text(e[field])}
+                if isinstance(e, dict) and isinstance(e.get(field), str) else e
+                for e in data[key]
+            ]
+    if isinstance(data.get("preferences"), str):
+        data["preferences"] = redact_text(data["preferences"])
+
     if not merge:
         _write_jsonl(patterns_path(), data.get("patterns", []))
         _write_jsonl(gotchas_path(), data.get("gotchas", []))

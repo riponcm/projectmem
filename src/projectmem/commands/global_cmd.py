@@ -218,7 +218,7 @@ def _add_pattern(text: str | None, tag: str | None = None, root: Path | None = N
 
     entry = add_pattern(pattern=text, tags=tags, source_project=project)
     typer.echo(f"\033[32m[global]\033[0m Pattern added: {entry['id']}")
-    typer.echo(f"  {text}")
+    typer.echo(f"  {entry['pattern']}")
 
 
 def _add_gotcha(
@@ -234,7 +234,7 @@ def _add_gotcha(
 
     entry = add_gotcha(library=library, gotcha=text, tags=tags, source_project=project)
     typer.echo(f"\033[32m[global]\033[0m Gotcha added: {entry['id']}")
-    typer.echo(f"  [{library}] {text}")
+    typer.echo(f"  [{library}] {entry['gotcha']}")
 
 
 def _remove(entry_id: str | None) -> None:

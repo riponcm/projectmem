@@ -2,13 +2,13 @@ from __future__ import annotations
 
 import os
 import re
-import shutil
 import stat
 import sys
 from pathlib import Path
 
 import typer
 
+from projectmem.safepath import which
 from projectmem.storage import MEM_DIR
 
 
@@ -77,7 +77,7 @@ def _resolve_pjm_binary() -> str:
     for guess in candidates:
         if guess.is_file() and (_is_windows() or os.access(guess, os.X_OK)):
             return _shell_path(str(guess))
-    found = shutil.which("pjm") or shutil.which("projectmem")
+    found = which("pjm") or which("projectmem")
     if found:
         return _shell_path(found)
     return "pjm"

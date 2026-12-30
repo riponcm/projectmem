@@ -14,16 +14,22 @@ Usage:
 from __future__ import annotations
 
 import os
-import shutil
 import subprocess
 import sys
 from pathlib import Path
 
 import typer
 
+from projectmem import NO_CURRENT_FOLDER, SET_NO_CURRENT_FOLDER
 from projectmem.glyphs import RULE
 from projectmem.commands.context import generate_context
-from projectmem.storage import read_events, require_mem_dir
+from projectmem.safepath import which
+from projectmem.storage import (
+    ensure_gitignore_entry,
+    leaves_project,
+    read_events,
+    require_mem_dir,
+)
 
 
 # ── Agent configurations ──
@@ -163,6 +169,8 @@ def _show_preview(
 def _inject_claude_md(root: Path, context_md: str) -> None:
     """Inject context into CLAUDE.md for Claude Code."""
     claude_md = root / "CLAUDE.md"
+    if leaves_project(claude_md, root):
+        return
     wrapped = f"\n{CONTEXT_MARKER_START}\n{context_md}\n{CONTEXT_MARKER_END}\n"
 
     if claude_md.exists():
@@ -189,6 +197,8 @@ def _inject_claude_md(root: Path, context_md: str) -> None:
 def _inject_cursorrules(root: Path, context_md: str) -> None:
     """Inject context into .cursorrules for Cursor IDE."""
     cursorrules = root / ".cursorrules"
+    if leaves_project(cursorrules, root):
+        return
     wrapped = f"\n{CONTEXT_MARKER_START}\n{context_md}\n{CONTEXT_MARKER_END}\n"
 
     if cursorrules.exists():
@@ -216,7 +226,7 @@ def _inject_message_prefix(
 ) -> None:
     """Write context to a temp file for agents that accept --message."""
     context_file = root / ".projectmem" / "context_inject.md"
-    context_file.write_text(context_md, encoding="utf-8")
+    _write_context_file(context_file, context_md)
     typer.echo(
         f"\033[32m[projectmem]\033[0m Context written to {context_file} "
         f"({tokens_used} tokens)"
@@ -259,16 +269,22 @@ def _inject_clipboard(context_md: str, tokens_used: int) -> None:
             f"Context saved to .projectmem/context_inject.md"
         )
         context_file = Path.cwd() / ".projectmem" / "context_inject.md"
-        context_file.write_text(context_md, encoding="utf-8")
+        _write_context_file(context_file, context_md)
+
+
+def _write_context_file(context_file: Path, context_md: str) -> None:
+    """The context quotes the private event log, so keep it out of git."""
+    ensure_gitignore_entry(context_file.parent.parent, only=context_file.name)
+    context_file.write_text(context_md, encoding="utf-8")
 
 
 def _launch_agent(cmd: str, fallbacks: list[str], root: Path) -> None:
     """Launch the AI agent CLI."""
     # Find the command
-    exe = shutil.which(cmd)
+    exe = which(cmd)
     if not exe:
         for fb in fallbacks:
-            exe = shutil.which(fb)
+            exe = which(fb)
             if exe:
                 break
 
@@ -280,6 +296,9 @@ def _launch_agent(cmd: str, fallbacks: list[str], root: Path) -> None:
         return
 
     typer.echo(f"\033[36m[projectmem]\033[0m Launching {cmd}...\n")
+
+    if SET_NO_CURRENT_FOLDER:
+        os.environ.pop(NO_CURRENT_FOLDER, None)  # ours, not the agent's
 
     # Replace current process with the agent
     os.execvp(exe, [exe])

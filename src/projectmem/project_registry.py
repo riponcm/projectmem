@@ -27,6 +27,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from projectmem.safepath import memory_problem
+
 SCHEMA_VERSION = 1
 DEFAULT_BRAIN = "coding"
 
@@ -294,6 +296,9 @@ def register(root: Path, alias: str | None = None) -> ProjectRecord:
             return set_alias(existing.id, alias)
         return existing
 
+    found = memory_problem(resolved / ".projectmem")
+    if found:
+        raise RegistryError(found)
     if alias is not None:
         _require_free_alias(registry, alias)
     ident = _unique_id(slugify(resolved.name), {r.id for r in registry.projects})

@@ -18,8 +18,8 @@ from pathlib import Path
 
 import typer
 
-from projectmem.models import Event, location_to_file, superseded_ids
-from projectmem.storage import read_events
+from projectmem.models import Event, location_to_file, superseded_ids, without_headings
+from projectmem.storage import leaves_project, read_events
 
 MEMORY_START = "<!-- >>> projectmem memory (auto-generated, do not edit) >>> -->"
 MEMORY_END = "<!-- <<< projectmem memory <<< -->"
@@ -51,6 +51,8 @@ def run(
         targets.insert(0, root_path / "CLAUDE.md")
 
     for target in targets:
+        if leaves_project(target, root_path):
+            continue
         _write_block(target, block)
         typer.echo(f"  {target.name}: projectmem memory block written.")
 
@@ -116,7 +118,7 @@ def build_memory_block(events: list[Event], root: Path) -> str:
             stale = (
                 f" *(possibly stale — {stale_ids[d.id]})*" if d.id in stale_ids else ""
             )
-            lines.append(f"- {d.summary}{loc}{stale}")
+            lines.append(f"- {without_headings(d.summary)}{loc}{stale}")
     else:
         lines.append("- None logged yet.")
 
@@ -124,7 +126,7 @@ def build_memory_block(events: list[Event], root: Path) -> str:
     if notes:
         for n in notes[-MAX_GOTCHAS:]:
             loc = f" `[{n.location}]`" if n.location else ""
-            lines.append(f"- {n.summary}{loc}")
+            lines.append(f"- {without_headings(n.summary)}{loc}")
     else:
         lines.append("- None logged yet.")
 
@@ -142,7 +144,7 @@ def build_memory_block(events: list[Event], root: Path) -> str:
             for e in items:
                 if count >= MAX_FAILED:
                     break
-                lines.append(f"- `{file_path}`: {e.summary}")
+                lines.append(f"- `{file_path}`: {without_headings(e.summary)}")
                 count += 1
     else:
         lines.append(f"- No failed attempts in the last {FAILED_WINDOW_DAYS} days.")

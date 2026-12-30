@@ -13,6 +13,7 @@ never a filesystem crawl.
 from __future__ import annotations
 
 import json
+import re
 import webbrowser
 from datetime import datetime, timezone
 from pathlib import Path
@@ -243,7 +244,21 @@ _BACK_SCRIPT = (
 
 
 def _back_linked(html: str) -> str:
-    return html.replace("</body>", _BACK_SCRIPT + "</body>", 1) if "</body>" in html else html
+    # The last </body> is the page's own; an inlined script may mention one too.
+    head, tag, tail = html.rpartition("</body>")
+    return head + _BACK_SCRIPT + tag + tail if tag else html
+
+
+# The names a browser uses for this machine, with any port (SSH forwarding may
+# change it). A page elsewhere that points its own name at 127.0.0.1 (DNS
+# rebinding) still sends that name as Host, so it is turned away.
+_LOCAL_HOST_RE = re.compile(
+    r"(127\.0\.0\.1\.?|localhost\.?|\[::1\])(:\d*)?", re.IGNORECASE | re.ASCII
+)
+
+
+def _is_local_host(host: str) -> bool:
+    return bool(_LOCAL_HOST_RE.fullmatch(host.strip()))
 
 
 def _inject_back_link(path: Path) -> None:
@@ -346,7 +361,6 @@ def _serve(port: int, open_browser: bool) -> None:
     and each project's dashboard fresh on every request, so Refresh re-reads
     your files. No daemon, no state — it exists only while this command runs,
     and Ctrl+C ends it cleanly."""
-    import re
     import signal
     import tempfile
     from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -357,16 +371,27 @@ def _serve(port: int, open_browser: bool) -> None:
         def log_message(self, *args):  # keep the terminal quiet
             pass
 
-        def _send(self, html: str, code: int = 200):
-            body = html.encode("utf-8")
+        def _send(self, text: str, code: int = 200, kind: str = "text/html"):
+            body = text.encode("utf-8")
             self.send_response(code)
-            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Type", f"{kind}; charset=utf-8")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Referrer-Policy", "no-referrer")
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", "no-store")  # always fresh
             self.end_headers()
             self.wfile.write(body)
 
         def do_GET(self):
+            # No Host at all (HTTP/1.0) is not a browser, so it is let through.
+            if not all(map(_is_local_host, self.headers.get_all("Host", []))):
+                self._send(
+                    "403: this dashboard only answers to 127.0.0.1, localhost "
+                    "or [::1].\n",
+                    403,
+                    "text/plain",
+                )
+                return
             path = self.path.split("?", 1)[0]
             if path in ("/", "/index.html"):
                 html, _ = _global_html(live=True)  # every project re-read, live

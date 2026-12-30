@@ -21,7 +21,10 @@ credentials to any scanner.
 """
 from __future__ import annotations
 
+import json
 import os
+import subprocess
+import time
 
 import pytest
 
@@ -306,3 +309,263 @@ def test_redactable_fields_constant_is_stable() -> None:
         "git_message",
         "location",
     )
+
+
+# ── provider tokens added in 0.3.9 ──────────────────────────────────────
+#
+# All fake, and assembled at run time so that no scanner sees a literal.
+
+_MIXED = "aB3dE5fG7h" * 12          # upper, lower and digits
+_HEX = "0123456789abcdef" * 4
+
+
+def _m(n: int) -> str:
+    return _MIXED[:n]
+
+
+_TOKENS = {
+    "gitlab": ("gitlab_token", "glp" + "at-" + _m(20)),
+    "gitlab-routable": ("gitlab_token", "glp" + "at-" + _m(27) + ".01." + "0a1b2c3d4"),
+    "npm": ("npm_token", "np" + "m_" + _m(36)),
+    "pypi": ("pypi_token", "py" + "pi-AgEIcHlwaS5vcmc" + _m(100)),
+    "huggingface": ("huggingface_token", "h" + "f_" + "aBcD" * 8 + "eF"),
+    "aws-temporary": ("aws_access_key", "AS" + "IA" + "Q3EXAMPLE7ABCDEF"),
+    "telegram": ("telegram_token", "123456789" + ":AA" + _m(33)),
+    "telegram-url": ("telegram_token", "bot" + "7123456789" + ":AA" + _m(33) + "/getMe"),
+    "sendgrid": ("sendgrid_key", "S" + "G." + _m(22) + "." + _m(43)),
+    "slack-app": ("slack_app_token", "xa" + "pp-1-A0123456789-1234567890123-" + _HEX),
+    "stripe-webhook": ("stripe_webhook_secret", "wh" + "sec_" + _m(32)),
+    "google-oauth": ("google_oauth_secret", "GOC" + "SPX-" + _m(28)),
+    "digitalocean": ("digitalocean_token", "do" + "p_v1_" + _HEX),
+    "shopify": ("shopify_token", "shp" + "at_" + _HEX[:32]),
+    "groq": ("groq_key", "gs" + "k_" + _m(52)),
+    "jwt-after-hyphen": ("jwt", "ey" + "J" + _m(20) + ".ey" + "J" + _m(20) + "." + _m(30)),
+}
+
+
+@pytest.mark.parametrize("kind, token", _TOKENS.values(), ids=_TOKENS.keys())
+def test_redacts_provider_token(kind: str, token: str) -> None:
+    out, fired = redact("it failed with " + token + " in CI")
+    assert fired == [kind]
+    assert token[-20:] not in out
+    assert out.startswith("it failed with ") and out.endswith(" in CI")
+
+
+def test_jwt_keeps_what_precedes_it() -> None:
+    out, _ = redact("cookie-" + _TOKENS["jwt-after-hyphen"][1])
+    assert out == "cookie-[REDACTED:jwt]"
+
+
+@pytest.mark.parametrize(
+    "kind, keep, secret, after",
+    [
+        ("aws_secret_key", "aws_secret_access_key = ", "wJal/rX+" * 5, ""),
+        ("aws_secret_key", "AWS_SECRET_ACCESS_KEY=", "wJ4l/rX+" * 5, " aws s3 ls"),
+        ("aws_secret_key", '{"SecretAccessKey": "', "wJ4l/rX+" * 5, '"}'),
+        ("azure_storage_key", "AccountName=acme;AccountKey=", _m(86) + "==", ";x"),
+        ("slack_webhook", "https://hooks." + "slack.com/services/",
+         "T0AB12CD/B0EF34GH/" + _m(24), " 404s"),
+        ("url_password", "postgres://admin:", "S3cr3t" + "Pw9x", "@db.internal:5432/app"),
+        ("url_password", "postgresql+asyncpg://admin:", "p4ss!w$rd", "@10.0.0.5/app"),
+        ("url_password", "mongodb+srv://app:", "Xy7@zz91", "@cluster0.mongodb.net/"),
+        ("url_password", "redis://:", "9f8e7d6c5b", "@cache.internal:6379/0"),
+    ],
+)
+def test_redacts_only_the_secret_part(kind: str, keep: str, secret: str, after: str) -> None:
+    if kind == "aws_secret_key" and not any(c.isdigit() for c in secret):
+        secret = secret[:-1] + "7"
+    out, fired = redact(keep + secret + after)
+    assert fired == [kind]
+    assert out == keep + f"[REDACTED:{kind}]" + after
+
+
+@pytest.mark.parametrize(
+    "host", ["localhost", "127.0.0.1", "[::1]", "host.docker.internal"]
+)
+def test_keeps_passwords_of_local_databases(host: str) -> None:
+    text = "postgres://app:" + "pa55word9" + "@" + host + ":5432/db"
+    assert redact(text) == (text, [])
+
+
+# ── corpus: ordinary developer text must come out unchanged ─────────────
+
+_CORPUS = [
+    "commit 3f2a9c1d8e7b6a5f4c3d2e1f0a9b8c7d6e5f4a3b broke the build",
+    "bisected to d45b8c6, revert of 74833ed fixes it",
+    "request id 550e8400-e29b-41d4-a716-446655440000 timed out",
+    "npm ERR! @babel/plugin-transform-runtime peer dependency conflict",
+    "the npm_config_cache env var was wrong",
+    "run npm_package_version in the prepublish script",
+    "added npm_lifecycle_event check to postinstall",
+    "upgraded sk-learn from 1.3 to 1.5",
+    "Pin base: docker://alpine:3.18.4@sha256:" + "c5b1" * 16,
+    "postgres://dev:devpass123@0.0.0.0:5432/app",
+    "see sk-learn-compatible-estimator-wrapper-for-xgboost-models.md",
+    "sklearn and sk-learn are not the same package on PyPI",
+    "task-queue risk-register disk-usage-report-generator-for-nightly-builds",
+    "hf_hub_download fails behind the proxy; HF_TOKEN unset",
+    "use hf_" + "AutoModelForSequenceClassification_from_pretrained wrapper",
+    "renamed hf_" + "AutoModelForSequenceClassification to load_model",
+    "hf_transfer_enable_download_acceleration_for_large_files is off",
+    "glpat tokens expire after a year, rotate them",
+    "glpat- is the GitLab prefix; our docs mention glpat-XXXXXXXXXXXXXXXXXXXX",
+    "see docs/glpat-rotation-runbook-for-the-platform-team.md",
+    "pypi-server rejects uploads over 100MB",
+    "pypi-AgE is the start of every upload token",
+    "ASIA region bucket ASIAPACIFIC01 failed",
+    "enum value ASIAPACIFICSOUTHEAST is missing",
+    "set aws_secret_access_key in ~/.aws/credentials",
+    "aws_secret_access_key = ${AWS_SECRET_ACCESS_KEY}",
+    "secret_access_key: <your-secret-access-key>",
+    "secret_access_key: 3f2a9c1d8e7b6a5f4c3d2e1f0a9b8c7d6e5f4a3b",
+    "SecretAccessKey=process.env.AWS_SECRET_ACCESS_KEY",
+    "SG.sendMail failed with 401",
+    "SG.Models.UserAccountRepository.FindByEmailAddressAsync throws",
+    "timestamp 1700000000:AAPL price feed",
+    "port mapping 80808080:AAAA is nonsense",
+    "AccountKey= is missing from the connection string",
+    "DefaultEndpointsProtocol=https;AccountName=x;AccountKey=<key>;",
+    "the whsec_ secret differs between test and live",
+    "STRIPE_WEBHOOK_SECRET=whsec_XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX",
+    "gsk_init and dop_v1_ prefixes, shpat_ too",
+    "gsk_window_get_default_size_for_the_current_monitor_layout_v2",
+    "xapp-1 is the old package name",
+    "GOCSPX- prefixed values are Google client secrets",
+    "https://hooks.slack.com/services/T00000000/B00000000/" + "X" * 24,
+    "DATABASE_URL=postgres://user:password@localhost:5432/db works in docker",
+    "use postgres://USER:PASSWORD@HOST/db as the template",
+    "postgres://postgres:${DB_PASSWORD_V2}@db/app was not interpolated",
+    "postgres://app:$DB_PASS_2@db/app",
+    "postgres://app:{password_1}@{host}/{name}",
+    "postgres://app:<password1>@db.example.com/app",
+    "postgres://app:********@db.internal:5432/app",
+    "amqp://guest:guest@mq:5672 and redis://:changeme@cache:6379",
+    "mysql://root:secret@db/test or mysql://root:example@db/test",
+    "redis://@localhost:6379 has no auth",
+    "clone https://git@github.com/o/r.git",
+    "ssh://git@host.example.com:22/repo timed out",
+    "git@github.com:org/repo123456.git",
+    "see http://localhost:3000/@vite/client 404",
+    "http://example.com:8080/users/bob1234@example.com returns 500",
+    "http://api.internal:65535?notify=ops2024@example.com",
+    '{"url":"http://db:123456","email":"dev@example.com"}',
+    "mail bob@example.com about https://example.com:8443/path",
+    "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJ" + "Ab1+/" * 40 + "==",
+    "integrity sha512-" + "z4PhNX7vuL3xVChQ1m2AB9Yg5AULVxXcg/SpIdNs6c5H0NE8XYXysP+DGNKHfuwvY7kxvUdBeoGlODJ6+SfaPg" + "==",
+    "FROM python@sha256:" + _HEX,
+    "image ghcr.io/org/app:1.2.3@sha256:" + _HEX,
+    "eyJhbGciOiJIUzI1NiJ9 is just a header, not a whole token",
+    "修复了登录页面的问题：数据库连接 postgres://用户:密码@主机/库 只是示例",
+    "缓存键 hf_ 和 npm_ 前缀冲突，见 文档@第3节",
+    "src/components/auth/LoginForm.tsx",
+    "node_modules/@types/node/index.d.ts",
+    "tests/fixtures/npm_package_lock_v3_with_workspaces.json",
+    "migrations/2026_12_30_123456_add_secret_access_key_column.py",
+]
+
+
+def test_corpus_is_large_enough() -> None:
+    assert len(_CORPUS) >= 60
+
+
+@pytest.mark.parametrize("text", _CORPUS)
+def test_corpus_is_unchanged(text: str) -> None:
+    assert redact(text) == (text, [])
+
+
+# ── speed: this runs on every event ─────────────────────────────────────
+
+
+@pytest.mark.parametrize(
+    "unit",
+    [
+        "sk-", "glpat-", "glpat-aA", "npm_", "pypi-AgE", "hf_", "ASIA",
+        "secretaccesskey=", "secretaccesskey: ", "://", "://a:1", "://a:1@",
+        "@", "/", ":", "a", "A", "1", "+/", "SG.", "12345678:AA", "whsec_",
+        "gsk_", "xapp-1-", "hooks.slack.com/services/", "AccountKey=",
+        "eyJ", "eyJ-", "eyJaaaaaaaa.", "a-", "xoxb-", "Bearer ",
+        "-----BEGIN ",
+        "commit 3f2a9c1 fixed the flaky test on http://ci:8080/job/12 today. ",
+    ],
+)
+def test_redact_is_fast_on_hostile_and_long_text(unit: str) -> None:
+    text = (unit * (200_000 // len(unit) + 1))[:200_000]
+    started = time.perf_counter()
+    redact(text)
+    # About 0.1 s when linear; quadratic backtracking takes many seconds.
+    assert time.perf_counter() - started < 3
+
+
+# ── the other ways text reaches disk ────────────────────────────────────
+
+
+@pytest.fixture
+def home(tmp_path, monkeypatch):
+    monkeypatch.setenv("PROJECTMEM_HOME", str(tmp_path / "pjm-home"))
+    monkeypatch.delenv("PROJECTMEM_NO_REDACT", raising=False)
+    return tmp_path
+
+
+def test_files_entries_are_redacted_and_paths_left_alone() -> None:
+    from projectmem.models import Event
+    from projectmem.redaction import redact_event_fields
+
+    token = _TOKENS["npm"][1]
+    paths = ["src/a b.py", "tmp/" + token + ".log", "docs/说明.md"]
+    event = Event(type="note", summary="x", files=list(paths))
+    original = list(event.files)
+    assert redact_event_fields(event) == ["npm_token"]
+    assert event.files == [paths[0], "tmp/[REDACTED:npm_token].log", paths[2]]
+    assert event.files[0] is original[0] and event.files[2] is original[2]
+
+
+def test_commit_subject_is_redacted_before_it_is_cut(home, capsys) -> None:
+    from projectmem.commands.auto_capture import run
+
+    repo = home / "repo"
+    (repo / ".projectmem").mkdir(parents=True)
+
+    def git(*args: str) -> None:
+        subprocess.run(
+            ["git", "-c", "user.name=t", "-c", "user.email=a@b.test", *args],
+            cwd=repo, check=True, capture_output=True,
+        )
+
+    token = "gh" + "p_" + "a" * 36
+    git("init", "-q")
+    git("commit", "-q", "--allow-empty", "-m", "fix: " + "x" * 90 + " " + token)
+    run("commit", root=repo)
+
+    stored = (repo / ".projectmem" / "events.jsonl").read_text(encoding="utf-8")
+    assert token[:12] not in stored
+    assert "[REDACTED:github_token]" in stored
+    assert "redacted 1 secret(s)" in capsys.readouterr().err
+
+
+def test_global_memory_redacts_what_it_stores(home, capsys) -> None:
+    from projectmem import global_memory as gm
+
+    token = _TOKENS["groq"][1]
+    gm.add_pattern("key " + token)
+    gm.add_gotcha("fastapi", "key " + token)
+    data = {
+        "patterns": [{"id": "pat_x", "pattern": "key " + token}],
+        "gotchas": [{"id": "got_x", "library": "vite", "gotcha": "key " + token}],
+        "preferences": "key " + token,
+    }
+    before = json.dumps(data)
+    for merge in (True, False):
+        gm.import_all(data, merge=merge)
+        for path in (gm.patterns_path(), gm.gotchas_path(), gm.preferences_path()):
+            stored = path.read_text(encoding="utf-8")
+            assert token not in stored and "[REDACTED:groq_key]" in stored
+    assert json.dumps(data) == before  # the caller's data is not changed
+    assert "redacted 1 secret(s) before write (groq_key)" in capsys.readouterr().err
+
+
+def test_global_memory_honours_opt_out(home, monkeypatch) -> None:
+    from projectmem import global_memory as gm
+
+    monkeypatch.setenv("PROJECTMEM_NO_REDACT", "1")
+    token = _TOKENS["groq"][1]
+    assert token in gm.add_pattern("key " + token)["pattern"]

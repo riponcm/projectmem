@@ -8,6 +8,8 @@ from datetime import datetime, timezone
 from typing import Any
 from uuid import uuid4
 
+from projectmem.safepath import visible_text
+
 
 VALID_EVENT_TYPES = {
     "issue",
@@ -123,12 +125,21 @@ VALID_CAPTURE_SOURCES = {
 VALID_CONFIDENCE_LEVELS = {"high", "medium", "low"}
 
 
-def clean_text(text: str) -> str:
-    """Replace lone surrogates, which JSON can carry but UTF-8 cannot.
+_HEADING_IN_TEXT = re.compile(r"(\n[ ]{0,3})(#{1,6}\s)")
 
-    One such character in an imported record used to be saved as a `\\ud800`
-    escape and then empty summary.md, whose write cannot encode it.
+
+def without_headings(text: str) -> str:
+    """Escape headings inside a note, so it cannot pose as a section of the file."""
+    return _HEADING_IN_TEXT.sub(r"\1\\\2", text)
+
+
+def clean_text(text: str) -> str:
+    """Drop invisible characters, and lone surrogates, which UTF-8 cannot hold.
+
+    One surrogate in an imported record used to be saved as a `\\ud800` escape
+    and then empty summary.md, whose write cannot encode it.
     """
+    text = visible_text(text)
     if text.isascii():
         return text
     try:
@@ -175,11 +186,14 @@ class Event:
             raise ValueError(f"Unsupported capture source: {self.capture_source}")
         if self.capture_confidence is not None and self.capture_confidence not in VALID_CONFIDENCE_LEVELS:
             raise ValueError(f"Unsupported confidence level: {self.capture_confidence}")
+        had_text = bool(self.summary.strip())
         for name, value in list(vars(self).items()):
             if isinstance(value, str):
                 setattr(self, name, clean_text(value))
         self.files = [clean_text(f) if isinstance(f, str) else f for f in self.files]
         self.summary = self.summary.strip()
+        if had_text and not self.summary:
+            self.summary = "(no visible text)"  # one odd record must not block the log
         if not self.summary:
             raise ValueError("Event summary cannot be empty")
 

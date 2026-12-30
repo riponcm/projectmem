@@ -11,11 +11,12 @@ from __future__ import annotations
 import json
 import os
 import shlex
-import shutil
 import sys
 from pathlib import Path
 
 import typer
+
+from projectmem.safepath import problem, which
 
 HOOK_NAME = "pjm-edit-hook"
 TIMEOUT_SECONDS = 10
@@ -56,7 +57,7 @@ def resolve_hook_binary() -> str:
     for guess in candidates:
         if guess.is_file():
             return str(guess)
-    found = shutil.which(HOOK_NAME)
+    found = which(HOOK_NAME)
     if found:
         return str(Path(found).resolve())
     raise AgentHookError(
@@ -100,6 +101,16 @@ def strip_ours(groups: list) -> list:
     return kept
 
 
+def _check_project_file(path: Path, project: Path | None) -> None:
+    """A project's config arrives with the repo; a user's own may be a dotfile link."""
+    if project is None:
+        return
+    for target in (path, path.with_name(path.name + ".pjm-tmp")):
+        found = problem(target, project)
+        if found:
+            raise AgentHookError(found)
+
+
 def read_config(path: Path) -> dict:
     if not path.exists():
         return {}
@@ -127,6 +138,7 @@ def write_config(path: Path, data: dict) -> None:
 
 def install(agent: str, project: Path | None = None, binary: str | None = None) -> Path:
     path = config_path(agent, project)
+    _check_project_file(path, project)
     data = read_config(path)
     hooks = data.setdefault("hooks", {})
     handler = {
@@ -147,6 +159,7 @@ def install(agent: str, project: Path | None = None, binary: str | None = None) 
 
 def uninstall(agent: str, project: Path | None = None) -> tuple[Path, bool]:
     path = config_path(agent, project)
+    _check_project_file(path, project)
     data = read_config(path)
     hooks = data.get("hooks", {})
     changed = False
