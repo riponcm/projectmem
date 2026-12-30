@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Security problem
+    url: https://github.com/riponcm/projectmem/security/policy
+    about: Please report it privately. This page says how.
+  - name: Question
+    url: https://discord.com/invite/sPc55HFsJ5
+    about: Ask on Discord.

@@ -1,0 +1,24 @@
+# Labels for pull requests, chosen from the files they change (.github/workflows/labels.yml).
+mcp-server:
+  - changed-files:
+      - any-glob-to-any-file: ["src/projectmem/{mcp_server,resolver,session_start}.py"]
+cli:
+  - changed-files:
+      - any-glob-to-any-file:
+          - "src/projectmem/{cli,project_registry}.py"
+          - "src/projectmem/commands/!(visualize|dashboard|agent_hooks).py"
+edit-hook:
+  - changed-files:
+      - any-glob-to-any-file: ["src/projectmem/edit_hook.py", "src/projectmem/commands/agent_hooks.py"]
+summary:
+  - changed-files:
+      - any-glob-to-any-file: ["src/projectmem/summary.py"]
+dashboard:
+  - changed-files:
+      - any-glob-to-any-file: ["src/projectmem/commands/{visualize,dashboard}.py", "src/projectmem/assets/**"]
+security:
+  - changed-files:
+      - any-glob-to-any-file: ["src/projectmem/{safepath,redaction}.py", "SECURITY.md"]
+documentation:
+  - changed-files:
+      - any-glob-to-any-file: ["README.md", "TUTORIAL.md", "llms.txt", "docs/**"]

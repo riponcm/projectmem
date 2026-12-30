@@ -1,0 +1,16 @@
+name: Feature idea
+description: Something projectmem could do better
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem would it solve?
+      description: Tell us what happens today and who it affects.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: Your idea
+      description: projectmem avoids new settings where it can, so ideas that work for everyone fit best.

@@ -1,0 +1,35 @@
+name: Bug report
+description: Something doesn't work as it should
+labels: ["bug"]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+      description: Paste the command or tool call and its output if you have them. Remove anything private.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+  - type: input
+    id: version
+    attributes:
+      label: projectmem version
+      description: The first line of `pjm doctor`
+      placeholder: 0.3.9
+    validations:
+      required: true
+  - type: dropdown
+    id: system
+    attributes:
+      label: Operating system
+      options: [macOS, Windows, Linux, WSL]
+    validations:
+      required: true
+  - type: input
+    id: client
+    attributes:
+      label: AI client, if one is involved
+      placeholder: Claude Code, Codex, Cursor, Antigravity, Claude Desktop
