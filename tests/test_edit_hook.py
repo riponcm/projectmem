@@ -182,6 +182,32 @@ def test_subagent_sees_lessons_its_parent_already_saw(project: Path, hook: Hook)
     assert hook(claude_edit(project / "src" / "a.py", agent="agent-1")) == ""
 
 
+@pytest.mark.parametrize(("first", "second"), [
+    ("team:review", "team/review"),
+    ("s" * 128 + "a", "s" * 128 + "b"),
+])
+def test_distinct_sessions_keep_independent_lessons(
+    project: Path, hook: Hook, first: str, second: str,
+) -> None:
+    path = project / "src" / "a.py"
+    assert hook(claude_edit(path, session=first))
+    assert hook(claude_edit(path, session=second))
+
+    hook({"session_id": first, "hook_event_name": "PostCompact"})
+    assert hook(claude_edit(path, session=first))
+    assert hook(claude_edit(path, session=second)) == ""
+
+
+@pytest.mark.parametrize(("first", "second"), [("tool:1", "tool/1"), ("", "main")])
+def test_distinct_agents_keep_independent_lessons(
+    project: Path, hook: Hook, first: str, second: str,
+) -> None:
+    path = project / "src" / "a.py"
+    assert hook(claude_edit(path, agent=first))
+    assert hook(claude_edit(path, agent=second))
+    assert hook(claude_edit(path, agent=second)) == ""
+
+
 @pytest.mark.parametrize("event", [
     {"hook_event_name": "SessionStart", "source": "compact"},
     {"hook_event_name": "PostCompact"},
@@ -385,7 +411,8 @@ def test_absolute_event_path_outside_the_project_is_ignored(project: Path, tmp_p
 
 
 def test_broken_dedup_storage_still_shows_lessons(project: Path, temp_root: Path, hook: Hook) -> None:
-    session_dir = temp_root / f"pjm-edit-hook-{os.getuid() if hasattr(os, 'getuid') else 'user'}" / "s1"
+    owner = os.getuid() if hasattr(os, "getuid") else "user"
+    session_dir = temp_root / f"pjm-edit-hook-{owner}" / edit_hook.session_key("s1")
     session_dir.mkdir(parents=True, mode=0o700)
     session_dir.parent.chmod(0o700)
     (session_dir / "main").write_text("a file where a directory belongs")
@@ -403,12 +430,13 @@ def test_compaction_without_dedup_state_is_a_no_op(hook: Hook, session: str) -> 
 @pytest.mark.skipif(not hasattr(os, "getuid"), reason="ownership checks are POSIX only")
 def test_compaction_never_clears_a_shared_directory(project: Path, temp_root: Path, hook: Hook) -> None:
     shared = temp_root / f"pjm-edit-hook-{os.getuid()}"
-    (shared / "s1").mkdir(parents=True)
+    session_dir = shared / edit_hook.session_key("s1")
+    session_dir.mkdir(parents=True)
     shared.chmod(0o777)
 
     hook({"session_id": "s1", "hook_event_name": "SessionStart", "source": "compact"})
 
-    assert (shared / "s1").is_dir()
+    assert session_dir.is_dir()
 
 
 def run_main(stdin: bytes, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> str:
