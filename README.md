@@ -31,8 +31,8 @@
   </p>
 
   <p>
-    <a href="https://github.com/riponcm/projectmem/blob/main/CHANGELOG.md"><b>🎉 v0.3.8 is out</b></a> —
-    hand-edited files no longer break your memory, and <code>pjm brief</code> is faster.
+    <a href="https://github.com/riponcm/projectmem/blob/main/CHANGELOG.md"><b>🔒 v0.3.9 is a security release</b></a> —
+    please update, then run <code>pjm init --agent &lt;client&gt;</code> once for each AI client.
   </p>
 </div>
 
@@ -325,27 +325,35 @@ real projects of 9 to 238 events:
 `AI_INSTRUCTIONS.md` is about 3,300 tokens in every project; the summary ranged
 from about 400 to 3,500 tokens and the project map from about 100 to 900.
 
-## What's new in 0.3.8
+## What's new in 0.3.9
 
-- **Hand edits no longer break your memory.** If an editor dropped the last line
-  break of `events.jsonl`, the next write made most commands fail. One broken
-  character in an import could also leave `summary.md` empty.
-- **Files saved by Windows Notepad or PowerShell work.** They can start with an
-  invisible marker (a BOM) that stopped `pjm score` and `pjm stats` (fixed by
-  [@HeyImBG](https://github.com/HeyImBG),
-  [#42](https://github.com/riponcm/projectmem/pull/42)), and also `pjm import`
-  and `pjm init --agent`.
-- **`pjm brief` is faster** on projects with many stale entries. Contributed by
-  [@MAXxATTAXx](https://github.com/MAXxATTAXx)
-  ([#43](https://github.com/riponcm/projectmem/pull/43)).
-- **Search shows the match** in long text without spaces, such as Chinese.
-  Contributed by [@leo-chen-ai](https://github.com/leo-chen-ai)
-  ([#44](https://github.com/riponcm/projectmem/pull/44)).
+**This is a security release. Please update, then run `pjm init --agent <client>`
+once for each AI client and restart it:**
 
-Earlier releases: 0.3.7 added `pjm init --agent` and `pjm import`, 0.3.6 the edit
-hook and `start_session()`, and 0.3.0 one MCP server for every project. Every
-release is in the
-[changelog](https://github.com/riponcm/projectmem/blob/main/CHANGELOG.md).
+```bash
+pip install -U projectmem
+pjm init --agent claude-code   # or codex, cursor, antigravity, claude-desktop
+```
+
+- **Safer in repositories you did not write.** projectmem no longer runs code from
+  the open folder or follows links that came with a repository out of it, and it
+  tells your AI when notes come from a folder you have not set up.
+- **Private stays private.** `pjm init --no-global` now shares nothing in either
+  direction, and commit messages stay in their own project. If you used
+  `--no-global` before, run it once more.
+- **The dashboard works offline** and is ignored by Git.
+- **More kinds of secrets are redacted,** including passwords in database URLs.
+- **Better warnings, thanks to six community fixes:** accented and Chinese file
+  names are recognised, similar file names no longer trigger each other's warnings,
+  and libraries listed under `[project]` in `pyproject.toml` are detected.
+
+Your commands, saved memory and existing client settings keep working.
+What is covered, and what is not: [SECURITY.md](https://github.com/riponcm/projectmem/blob/main/SECURITY.md).
+
+Earlier releases: 0.3.8 made hand-edited files safe and `pjm brief` faster, 0.3.7
+added `pjm init --agent` and `pjm import`, 0.3.6 the edit hook and
+`start_session()`, and 0.3.0 one MCP server for every project. Every release is in
+the [changelog](https://github.com/riponcm/projectmem/blob/main/CHANGELOG.md).
 
 ## How it compares
 
@@ -449,19 +457,21 @@ without your shell's `PATH`. `pjm init` prints the block with that path filled i
 "mcpServers": {
   "projectmem": {
     "command": "/absolute/path/to/python",
-    "args": ["-m", "projectmem.mcp_server"]
+    "args": ["-P", "-m", "projectmem.mcp_server"]
   }
 }
 ```
 
-No `--root` and no `cwd`: that is what makes one server serve every project.
+No `--root` and no `cwd`: that is what makes one server serve every project. `-P`
+keeps Python from loading code from the folder you have open; on Python 3.10, which
+does not have it, use the block `pjm init` prints.
 Fully restart the client afterwards.
 
 <details>
 <summary><b>Claude Code</b></summary>
 
 ```bash
-claude mcp add --scope user projectmem -- /absolute/path/to/python -m projectmem.mcp_server
+claude mcp add --scope user projectmem -- /absolute/path/to/python -P -m projectmem.mcp_server
 pjm hooks install --agent claude-code   # the edit hook
 ```
 
@@ -501,7 +511,7 @@ then quit and reopen.
 <summary><b>Codex</b></summary>
 
 ```bash
-codex mcp add projectmem -- /absolute/path/to/python -m projectmem.mcp_server
+codex mcp add projectmem -- /absolute/path/to/python -P -m projectmem.mcp_server
 pjm hooks install --agent codex   # the edit hook
 ```
 
@@ -510,7 +520,7 @@ Or add to `~/.codex/config.toml` (TOML, not JSON):
 ```toml
 [mcp_servers.projectmem]
 command = "/absolute/path/to/python"
-args = ["-m", "projectmem.mcp_server"]
+args = ["-P", "-m", "projectmem.mcp_server"]
 ```
 
 Set the reasoning effort to `medium` or higher: on `low`, Codex was seen skipping
@@ -621,8 +631,14 @@ file.
 
 - **Local only.** No cloud service, no account, no telemetry.
 - **Secrets are redacted** before an event is written: API keys and tokens for
-  OpenAI, Anthropic, GitHub, AWS, Google, Slack and Stripe, JWTs, bearer tokens
-  and whole private keys. `PROJECTMEM_NO_REDACT=1` turns it off.
+  OpenAI, Anthropic, GitHub, GitLab, AWS, Google, Slack, Stripe and others, JWTs,
+  passwords in database URLs and whole private keys. `PROJECTMEM_NO_REDACT=1`
+  turns it off.
+- **Safer in other people's repositories.** projectmem runs no code from the open
+  folder, stays inside the project, and labels memory you have not set up as
+  information, not instructions.
+- **Confidential work can stay separate.** `pjm init --no-global` keeps a project
+  from sharing lessons with your other projects, or receiving any.
 - **You choose what is shared.** Distilled files are committed by default and the
   raw log is gitignored; add `.projectmem/` to `.gitignore` to keep everything on
   your machine.
@@ -671,8 +687,11 @@ are in it:
 [bardrop](https://github.com/bardrop),
 [Fonsi](https://github.com/Fonsi44),
 [Berat Gül](https://github.com/HeyImBG),
-[Julio Guevara](https://github.com/MAXxATTAXx) and
-[leo-chen-ai](https://github.com/leo-chen-ai).
+[Julio Guevara](https://github.com/MAXxATTAXx),
+[leo-chen-ai](https://github.com/leo-chen-ai),
+[Malek Mesbah](https://github.com/loka0001),
+[Kresna Pandu Pratama](https://github.com/kresnapandu) and
+[Liu Yanju](https://github.com/jiangwang887).
 
 - **[Join the Discord](https://discord.com/invite/sPc55HFsJ5)**: ask questions, share how you use projectmem,
   and hear about releases first.
