@@ -678,6 +678,7 @@ def append_event(event: Event, root: Path | None = None) -> Event:
         # logged secret than a lost event in a tool whose job is logging.
         pass
 
+    root = root or require_mem_dir().parent
     append_jsonl(events_path(root), event.to_dict())
 
     # Auto-promote library-mentioning attempts/decisions/notes to the
@@ -691,12 +692,11 @@ def append_event(event: Event, root: Path | None = None) -> Event:
         try:
             from projectmem.global_memory import auto_promote_event, detect_stack
 
-            project_root = root or Path.cwd()
-            stack = detect_stack(project_root)
+            stack = detect_stack(root)
             auto_promote_event(
                 event_summary=event.summary,
                 event_type=event.type,
-                project_name=project_root.name,
+                project_name=root.name,
                 project_libraries=stack.get("libraries", []) + stack.get("tags", []),
                 outcome=getattr(event, "outcome", None),
             )

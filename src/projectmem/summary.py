@@ -11,6 +11,7 @@ from projectmem.storage import (
     issues_dir,
     project_map_path,
     read_events,
+    require_mem_dir,
     summary_path,
 )
 
@@ -84,6 +85,7 @@ def looks_like_placeholder(text: str) -> bool:
 
 
 def regenerate_summary(root: Path | None = None) -> Path:
+    root = root or require_mem_dir().parent
     events = read_events(root)
     path = summary_path(root)
     existing_summary = path.read_text(encoding="utf-8") if path.exists() else ""
@@ -99,7 +101,7 @@ def regenerate_summary(root: Path | None = None) -> Path:
         map_purpose = None
     project_purpose = map_purpose or extract_project_purpose(existing_summary)
 
-    content = build_summary(events, root or Path.cwd(), project_purpose=project_purpose)
+    content = build_summary(events, root, project_purpose=project_purpose)
     path.write_text(content, encoding="utf-8")
     write_issue_files(events, root)
     return path

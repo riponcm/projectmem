@@ -4,6 +4,22 @@ import pytest
 from typer.testing import CliRunner
 
 from projectmem.cli import app
+from projectmem.storage import initialize
+
+
+def test_note_from_a_subdirectory_keeps_the_project_name(tmp_path, monkeypatch):
+    project = tmp_path / "backend"
+    source = project / "src"
+    source.mkdir(parents=True)
+    memory = initialize(project)
+    monkeypatch.chdir(source)
+
+    result = CliRunner().invoke(app, ["note", "Use UTC for scheduled jobs"])
+
+    assert result.exit_code == 0, result.exception
+    summary = (memory / "summary.md").read_text(encoding="utf-8")
+    assert summary.splitlines()[0] == "# projectmem - backend"
+    assert "Use UTC for scheduled jobs" in summary
 
 
 def test_summary_and_issue_file_are_regenerated(tmp_path, monkeypatch):
